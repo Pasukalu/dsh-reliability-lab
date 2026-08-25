@@ -1,0 +1,125 @@
+name: publish-next
+
+on:
+  workflow_dispatch:
+    inputs:
+      harness_version:
+        description: Exact @deepseek-ai/dsh version or npm tag to verify
+        required: true
+        default: latest
+      replay_version:
+        description: Exact @deepseek-ai/dsh-llm-replay version or npm tag
+        required: true
+        default: latest
+      confirm:
+        description: Type package-name@version to authorize npm next publication
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  real-dsh:
+    name: DSH ${{ inputs.harness_version }} / Node ${{ matrix.node }}
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: corepack enable
+      - name: Install exact Harness lane
+        id: harness
+        shell: bash
+        env:
+          REQUESTED_DSH_VERSION: ${{ inputs.harness_version }}
+          REQUESTED_REPLAY_VERSION: ${{ inputs.replay_version }}
+        run: |
+          resolved_version="$(npm view "@deepseek-ai/dsh@${REQUESTED_DSH_VERSION}" version)"
+          resolved_replay_version="$(npm view "@deepseek-ai/dsh-llm-replay@${REQUESTED_REPLAY_VERSION}" version)"
+          npm install --global "@deepseek-ai/dsh@${resolved_version}"
+          printf 'version=%s\n' "$resolved_version" >> "$GITHUB_OUTPUT"
+          printf 'replay_version=%s\n' "$resolved_replay_version" >> "$GITHUB_OUTPUT"
+          {
+            printf '### Real DSH lane\n\n'
+            printf -- '- Harness: `%s`\n' "$resolved_version"
+            printf -- '- Replay: `%s`\n' "$resolved_replay_version"
+            printf -- '- Node: `%s`\n' "$(node --version)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - run: node scripts/check-syntax.mjs
+      - run: node --test
+      - run: node scripts/build.mjs
+      - name: Prepare keyless Headless profile
+        shell: bash
+        env:
+          DSH_HOME: ${{ github.workspace }}/.dsh-rel/headless-template
+          DSH_VERSION: ${{ steps.harness.outputs.version }}
+          DSH_REPLAY_VERSION: ${{ steps.harness.outputs.replay_version }}
+          DSH_TELEMETRY_DISABLED: '1'
+        run: |
+          dsh plugin --profile headless add "$GITHUB_WORKSPACE" "@deepseek-ai/dsh-llm-replay@${DSH_REPLAY_VERSION}"
+      - name: Run real Headless and crash-recovery evidence
+        shell: bash
+        env:
+          DSH_VERSION: ${{ steps.harness.outputs.version }}
+          DSH_TELEMETRY_DISABLED: '1'
+        run: |
+          mkdir -p .dsh-rel/e2e
+          node src/cli.js run scenarios/headless-llm-retry.yaml \
+            --harness-version "$DSH_VERSION" \
+            --output ".dsh-rel/e2e/headless-node-${{ matrix.node }}.json" \
+            --junit ".dsh-rel/e2e/headless-node-${{ matrix.node }}.xml" \
+            --html ".dsh-rel/e2e/headless-node-${{ matrix.node }}.html"
+          node src/cli.js run scenarios/crash-recovery.yaml \
+            --harness-version "$DSH_VERSION" \
+            --output ".dsh-rel/e2e/recovery-node-${{ matrix.node }}.json" \
+            --junit ".dsh-rel/e2e/recovery-node-${{ matrix.node }}.xml" \
+            --html ".dsh-rel/e2e/recovery-node-${{ matrix.node }}.html"
+          node src/cli.js matrix \
+            ".dsh-rel/e2e/headless-node-${{ matrix.node }}.json" \
+            ".dsh-rel/e2e/recovery-node-${{ matrix.node }}.json" \
+            --output ".dsh-rel/e2e/matrix-node-${{ matrix.node }}.json" \
+            --html ".dsh-rel/e2e/matrix-node-${{ matrix.node }}.html" \
+            --require-complete
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dsh-e2e-node-${{ matrix.node }}
+          path: .dsh-rel/e2e
+          if-no-files-found: warn
+
+  publish:
+    needs: real-dsh
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: corepack enable
+      - name: Validate publication intent
+        shell: bash
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          package_name="$(node -p "require('./package.json').name")"
+          package_version="$(node -p "require('./package.json').version")"
+          test "$CONFIRM" = "${package_name}@${package_version}"
+          test "$GITHUB_REF_NAME" = main
+          test -n "$(git tag --points-at HEAD --list "v${package_version}")"
+          [[ "$package_version" == *-* ]]
+      - run: node scripts/check-syntax.mjs
+      - run: node --test
+      - run: node scripts/build.mjs
+      - run: npm publish --tag next --provenance

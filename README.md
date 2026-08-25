@@ -9,6 +9,17 @@ DeepSeek Harness agents.
 > nested-agent graph validation, privacy-preserving side-effect ledgers, JSON evidence, and JUnit
 > XML, observed cross-version matrices, and self-contained HTML evidence timelines are implemented.
 
+Source releases are published from
+[GitHub](https://github.com/Pasukalu/dsh-reliability-lab). Prerelease npm builds use the `next`
+distribution tag only after the real-DSH publication workflow passes on Node 22 and 24:
+
+```sh
+npm install dsh-reliability-lab@next
+```
+
+Until the first `next` publication is visible in the registry, install from a GitHub release or a
+local checkout. No alpha release is assigned to npm's default `latest` tag.
+
 ## Why this exists
 
 Agent evaluations usually score answer quality. This project tests operational behavior:

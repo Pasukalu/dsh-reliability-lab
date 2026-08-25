@@ -1,0 +1,51 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: node scripts/check-syntax.mjs
+      - run: node --test
+      - run: node scripts/build.mjs
+      - name: Validate release tag
+        shell: bash
+        run: |
+          package_version="$(node -p "require('./package.json').version")"
+          test "$GITHUB_REF_NAME" = "v$package_version"
+      - name: Build release artifacts
+        shell: bash
+        run: |
+          package_version="$(node -p "require('./package.json').version")"
+          source_archive="dsh-reliability-lab-v${package_version}.zip"
+          git archive --format=zip --prefix="dsh-reliability-lab-v${package_version}/" --output="$source_archive" HEAD
+          npm pack --ignore-scripts
+          sha256sum "$source_archive" "dsh-reliability-lab-${package_version}.tgz" > SHA256SUMS.txt
+      - name: Create GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          package_version="$(node -p "require('./package.json').version")"
+          release_flags=(--verify-tag --generate-notes --title "$GITHUB_REF_NAME")
+          if [[ "$package_version" == *-* ]]; then
+            release_flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${release_flags[@]}" \
+            "dsh-reliability-lab-v${package_version}.zip" \
+            "dsh-reliability-lab-${package_version}.tgz" \
+            SHA256SUMS.txt
