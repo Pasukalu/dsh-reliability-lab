@@ -376,6 +376,7 @@ function effectiveAssertions(scenario) {
     { type: 'session.count', min: 1, implicit: true },
     { type: 'session.sequenceContiguous', equals: true, implicit: true },
     { type: 'session.openTurnCount', equals: 0, implicit: true },
+    { type: 'session.graph.valid', equals: true, implicit: true },
   ]
   for (const assertion of defaults) {
     if (!assertions.some((candidate) => candidate.type === assertion.type)) assertions.push(assertion)
@@ -396,6 +397,7 @@ function effectiveCrashRecoveryAssertions(scenario) {
     { type: 'session.sequenceContiguous', equals: true, implicit: true },
     { type: 'session.openTurnCount', equals: 0, implicit: true },
     { type: 'session.interruptedTurnCount', min: 1, implicit: true },
+    { type: 'session.graph.valid', equals: true, implicit: true },
   ]
   for (const assertion of defaults) {
     if (!assertions.some((candidate) => candidate.type === assertion.type)) assertions.push(assertion)
@@ -470,7 +472,7 @@ export async function runHeadlessScenario(input, options = {}) {
     maxOutputBytes: scenario.runtime.maxOutputBytes,
   })
 
-  const sessions = await inspectSessionRoot(sessionRoot)
+  const sessions = await inspectSessionRoot(sessionRoot, { sideEffects: scenario.sideEffects })
   let pluginReport
   const infrastructureErrors = []
   try {
@@ -514,6 +516,11 @@ export async function runHeadlessScenario(input, options = {}) {
       events: sessions.eventCount,
       interruptedTurns: sessions.interruptedTurnCount,
       openTurns: sessions.openTurnCount,
+      graphValid: sessions.graph.valid,
+      subagents: sessions.graph.subagentCount,
+      sideEffectExecutions: sessions.sideEffects.executionCount,
+      duplicateSideEffectAttempts: sessions.sideEffects.duplicateAttemptCount,
+      duplicateSideEffectSuccesses: sessions.sideEffects.duplicateSuccessCount,
       replayFaults: facts.replayPatchCount,
       injectedToolFaults: observed.injectedFaults.length,
       assertions: assertions.length,
@@ -601,7 +608,7 @@ export async function runCrashRecoveryScenario(input, options = {}) {
     readyFile,
     readyKillDelayMs: scenario.runtime.crashDelayMs,
   })
-  const crashSessions = await inspectSessionRoot(sessionRoot)
+  const crashSessions = await inspectSessionRoot(sessionRoot, { sideEffects: scenario.sideEffects })
 
   await writeFile(recoveryPatchFile, buildRecoveryPatch({
     sessionRoot,
@@ -623,7 +630,7 @@ export async function runCrashRecoveryScenario(input, options = {}) {
     killGraceMs: scenario.runtime.killGraceMs,
     maxOutputBytes: scenario.runtime.maxOutputBytes,
   })
-  const sessions = await inspectSessionRoot(sessionRoot)
+  const sessions = await inspectSessionRoot(sessionRoot, { sideEffects: scenario.sideEffects })
 
   const infrastructureErrors = []
   let pluginReport
@@ -681,6 +688,11 @@ export async function runCrashRecoveryScenario(input, options = {}) {
       events: sessions.eventCount,
       interruptedTurns: sessions.interruptedTurnCount,
       openTurns: sessions.openTurnCount,
+      graphValid: sessions.graph.valid,
+      subagents: sessions.graph.subagentCount,
+      sideEffectExecutions: sessions.sideEffects.executionCount,
+      duplicateSideEffectAttempts: sessions.sideEffects.duplicateAttemptCount,
+      duplicateSideEffectSuccesses: sessions.sideEffects.duplicateSuccessCount,
       replayFaults: facts.replayPatchCount,
       injectedToolFaults: observed.injectedFaults.length,
       assertions: assertions.length,

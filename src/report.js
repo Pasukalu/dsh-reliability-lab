@@ -45,7 +45,7 @@ export function reportToJUnit(report) {
   const classname = `dsh-reliability-lab.${report.source ?? 'scenario'}`
   const durationSeconds = Math.max(0, Number(report.durationMs ?? 0) / 1000).toFixed(6)
   const cases = assertions.map((assertion) => testcase(
-    `${assertion.index + 1}: ${assertion.type}`,
+    `${assertion.index + 1}: ${assertion.type}${assertion.effect === undefined ? '' : `[${assertion.effect}]`}`,
     classname,
     durationSeconds,
     assertion.passed ? undefined : { message: assertion.message, detail: JSON.stringify(assertion, null, 2) },

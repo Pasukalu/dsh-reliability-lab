@@ -1,7 +1,7 @@
 {
   "name": "dsh-reliability-lab",
-  "version": "0.3.0-alpha.0",
-  "description": "Deterministic fault injection and recovery testing for DeepSeek Harness agents.",
+  "version": "0.4.0-alpha.0",
+  "description": "Deterministic fault injection, recovery, and side-effect auditing for DeepSeek Harness agents.",
   "type": "module",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
@@ -21,6 +21,18 @@
     "./session-log": {
       "types": "./lib/session-log.d.ts",
       "import": "./lib/session-log.js"
+    },
+    "./session-graph": {
+      "types": "./lib/session-graph.d.ts",
+      "import": "./lib/session-graph.js"
+    },
+    "./side-effects": {
+      "types": "./lib/side-effects.d.ts",
+      "import": "./lib/side-effects.js"
+    },
+    "./audit-runner": {
+      "types": "./lib/audit-runner.d.ts",
+      "import": "./lib/audit-runner.js"
     },
     "./report": {
       "types": "./lib/report.d.ts",
@@ -57,6 +69,8 @@
     "llm-replay",
     "reliability-testing",
     "session-jsonl",
+    "subagent",
+    "idempotency",
     "junit",
     "ai-agents"
   ],

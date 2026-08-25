@@ -2,6 +2,7 @@ import { REPORT_VERSION, validateScenario } from './contracts.js'
 import { evaluateAssertions } from './assertions.js'
 import { createFaultController, faultCodes } from './fault-controller.js'
 import { runCrashRecoveryScenario, runHeadlessScenario } from './headless-runner.js'
+import { runSessionAuditScenario } from './audit-runner.js'
 
 function textResult(text, isError = false, code) {
   const result = {
@@ -35,6 +36,9 @@ function thrownResult(error) {
 /** Run a deterministic, keyless Scenario v1 fixture through the fault controller. */
 export async function runScenario(input, options = {}) {
   const scenario = validateScenario(input, options.source ?? 'scenario')
+  if (scenario.audit !== undefined) {
+    return runSessionAuditScenario(scenario, options)
+  }
   if (scenario.runtime?.mode === 'headless') {
     return runHeadlessScenario(scenario, options)
   }

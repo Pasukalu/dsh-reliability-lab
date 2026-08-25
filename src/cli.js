@@ -9,7 +9,7 @@ import { ScenarioValidationError } from './contracts.js'
 import { materializeReplayOverride, replayFaultCount } from './replay.js'
 import { inspectSessionFile } from './session-log.js'
 
-const VERSION = '0.3.0-alpha.0'
+const VERSION = '0.4.0-alpha.0'
 
 function help() {
   return `dsh-rel ${VERSION}
@@ -24,7 +24,7 @@ Usage:
 
 Commands:
   validate   Parse and validate a Scenario v1 document.
-  run        Execute an offline fixture or isolated DSH Headless/recovery scenario.
+  run        Execute a fixture, session audit, or isolated DSH Headless/recovery scenario.
   replay-override
              Materialize an official dsh-llm-replay sidecar.
   inspect-session
@@ -136,6 +136,14 @@ export async function main(argv = process.argv.slice(2)) {
       `failedAssertions=${report.summary.failedAssertions}`,
     )
     console.log(`runRoot=${report.artifacts.runRoot}`)
+  } else if (report.source === 'session-audit') {
+    console.log(
+      `sessions=${report.summary.sessions} roots=${report.summary.graphRoots} ` +
+      `subagents=${report.summary.subagents} sideEffects=${report.summary.sideEffectExecutions} ` +
+      `duplicateAttempts=${report.summary.duplicateSideEffectAttempts} ` +
+      `failedAssertions=${report.summary.failedAssertions}`,
+    )
+    console.log(`sessionRoot=${report.artifacts.sessionRoot}`)
   } else {
     console.log(
       `calls=${report.summary.calls} faults=${report.summary.injectedFaults} ` +

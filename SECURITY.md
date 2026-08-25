@@ -18,13 +18,22 @@ infrastructure, not as a production enhancement.
   Headless startup/runner and model rows, invokes `sessionPersistence.load(id)` for every listed
   session, writes its evidence report, then requests bounded shutdown through `appExit`.
 - Replay `readyFile` values are relative paths and are confined beneath the run root.
+- `audit.sessionRoot` is read-only: audit mode parses session files and does not launch DSH, invoke
+  models, or execute tools. It still processes untrusted JSONL, so retain normal filesystem and
+  resource isolation around externally supplied artifacts.
+- Side-effect ledgers never copy raw tool arguments or selected key values. They retain tool names,
+  call IDs, result state, local paths, and SHA-256 key hashes. Low-entropy identifiers remain
+  susceptible to dictionary guessing; hashing is data minimization, not anonymization.
+- Idempotency assertions are observational. They detect duplicate durable call records but cannot
+  prevent, reverse, or prove the external outcome of a partially completed operation.
 - Runtime environment values never override the runner-owned `DSH_HOME`, permission mode,
   telemetry opt-out, phase markers, recovery report path, or Replay fixture paths.
 - The child inherits the caller's remaining environment so real-provider scenarios can resolve
   credentials. Prefer Replay mode for CI, and launch from a scrubbed environment when credentials
   are unnecessary.
-- JSON and JUnit evidence can contain the task text, child stdout/stderr, tool names, error
-  messages, and local artifact paths. Apply the same retention and access controls as session logs.
+- JSON and JUnit evidence can contain the task text, child stdout/stderr, tool names, call IDs,
+  hashed idempotency keys, error messages, and local artifact paths. Apply the same retention and
+  access controls as session logs.
 - Treat `runtime.homeTemplate` as executable dependency state. Build it only from packages and local
   checkouts you trust; `dsh plugin add` can run package lifecycle scripts.
 - Use an isolated DSH profile and disposable workspace for every experiment. A supplied

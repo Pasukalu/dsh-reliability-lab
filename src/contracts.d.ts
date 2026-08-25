@@ -10,4 +10,6 @@ export {
   type HeadlessRuntime,
   type CrashRecoveryRuntime,
   type ReplayConfig,
+  type SessionAuditConfig,
+  type SideEffectRule,
 } from './index.js'

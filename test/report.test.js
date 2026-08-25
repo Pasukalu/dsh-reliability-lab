@@ -4,7 +4,7 @@ import { reportToJUnit } from '../src/report.js'
 
 test('renders failed assertions and process output as valid JUnit XML text', () => {
   const xml = reportToJUnit({
-    schemaVersion: 3,
+    schemaVersion: 4,
     source: 'dsh-headless',
     scenario: { name: 'escape <me>' },
     status: 'failed',

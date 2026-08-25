@@ -1,5 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { analyzeSessionGraph } from './session-graph.js'
+import { analyzeSideEffects } from './side-effects.js'
 
 const packedRowTypes = new Set(['text-chunks', 'reasoning-chunks', 'tool-call-chunks'])
 
@@ -116,10 +118,18 @@ export function analyzeSessionLog(input, source = 'session JSONL') {
   }
 }
 
-export async function inspectSessionFile(file) {
+async function readSessionInspection(file) {
   const target = resolve(file)
   const text = await readFile(target, 'utf8')
-  return { file: target, ...analyzeSessionLog(text, target) }
+  const parsed = parseSessionJsonl(text, target)
+  return {
+    parsed: { file: target, ...parsed },
+    inspection: { file: target, ...analyzeSessionLog(parsed, target) },
+  }
+}
+
+export async function inspectSessionFile(file) {
+  return (await readSessionInspection(file)).inspection
 }
 
 async function findFiles(directory, output) {
@@ -141,13 +151,16 @@ export async function findSessionLogs(root) {
   return files.sort()
 }
 
-export async function inspectSessionRoot(root) {
+export async function inspectSessionRoot(root, options = {}) {
   const files = await findSessionLogs(root)
   const sessions = []
+  const parsedSessions = []
   const parseErrors = []
   for (const file of files) {
     try {
-      sessions.push(await inspectSessionFile(file))
+      const inspected = await readSessionInspection(file)
+      sessions.push(inspected.inspection)
+      parsedSessions.push(inspected.parsed)
     } catch (error) {
       parseErrors.push({ file, message: error instanceof Error ? error.message : String(error) })
     }
@@ -163,6 +176,8 @@ export async function inspectSessionRoot(root) {
       turnReasons[reason] = (turnReasons[reason] ?? 0) + count
     }
   }
+  const graph = analyzeSessionGraph(sessions)
+  const sideEffects = analyzeSideEffects(parsedSessions, options.sideEffects ?? [])
   return {
     root: resolve(root),
     count: files.length,
@@ -179,6 +194,8 @@ export async function inspectSessionRoot(root) {
       (sum, session) => sum + session.structuralViolations.length,
       0,
     ),
+    graph,
+    sideEffects,
     sessions,
   }
 }

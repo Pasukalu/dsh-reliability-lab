@@ -3,10 +3,11 @@
 Deterministic fault injection, Replay LLM testing, and durable-session assertions for
 DeepSeek Harness agents.
 
-> Status: `0.3.0-alpha.0`. Offline tool fixtures, the opt-in Cordis wrapper, official
+> Status: `0.4.0-alpha.0`. Offline tool fixtures, the opt-in Cordis wrapper, official
 > `@deepseek-ai/dsh-llm-replay` sidecars, isolated `dsh --profile headless` orchestration,
 > deliberate process crash/restart, cold interrupted-turn recovery, session JSONL auditing,
-> JSON evidence, and JUnit XML are implemented.
+> nested-agent graph validation, privacy-preserving side-effect ledgers, JSON evidence, and JUnit
+> XML are implemented.
 
 ## Why this exists
 
@@ -16,6 +17,8 @@ Agent evaluations usually score answer quality. This project tests operational b
 - Does a headless run finish inside a hard process and output bound?
 - After an uncatchable process kill, does a fresh Harness boot durably close the interrupted turn?
 - Is the persisted event sequence contiguous and every turn durably closed?
+- Do delegated sessions preserve parent lineage and a consistent subagent depth?
+- Did retries execute the same externally visible side effect more than once?
 - Can the same failure be reproduced without an API key in local runs and CI?
 - Can CI consume the result as both detailed JSON and standard JUnit XML?
 
@@ -26,6 +29,7 @@ The offline lane has no runtime dependencies and needs neither DSH nor an API ke
 ```sh
 node src/cli.js validate scenarios/tool-timeout.yaml
 node src/cli.js run scenarios/tool-timeout.yaml --junit .dsh-rel/tool-timeout.xml
+node src/cli.js run scenarios/session-graph-idempotency.yaml --no-write
 node --test
 node scripts/build.mjs
 ```
@@ -222,6 +226,57 @@ assertions:
 short deterministic durability window after the adapter publishes its marker; it defaults to
 250 ms and is bounded to 10 seconds. `recoveryTimeoutMs` bounds the independent second boot.
 
+### Nested-agent and side-effect audit
+
+An audit scenario reads an existing raw session directory without launching DSH, calling a model,
+or invoking a tool:
+
+```yaml
+version: 1
+name: audit nested agents and release idempotency
+
+audit:
+  sessionRoot: ./fixtures/nested-sessions
+
+sideEffects:
+  - id: release-publish
+    tool: release_publish
+    source: all
+    keyPaths:
+      - /releaseId
+
+assertions:
+  - type: session.graph.subagentCount
+    equals: 2
+  - type: session.graph.maxDepth
+    equals: 2
+  - type: session.graph.valid
+    equals: true
+  - type: sideEffect.duplicateAttemptCount
+    effect: release-publish
+    equals: 0
+  - type: sideEffect.atMostOnce
+    effect: release-publish
+    equals: true
+```
+
+The graph uses each persisted `SessionHeader.id`, `parentSession`, `origin`, and
+`delegationDepth`. Duplicate IDs, missing parents, lineage cycles, malformed header fields, root
+depths other than zero, and inconsistent subagent depths make `session.graph.valid` false.
+
+A side-effect rule observes matching durable `tool/call` plus `tool/result` events and Code Mode
+`tool/code-dispatch-start` plus `tool/code-dispatch` events. `source` can be `native`, `code`, or
+`all`. `keyPaths` are JSON Pointers selecting the operation's idempotency key; an empty list uses
+the whole argument value. Selected values are canonically encoded and SHA-256 hashed. The ledger
+portion of the report never copies raw tool arguments or selected values.
+
+Each ledger records succeeded, failed, and unsettled executions. `atMostOnce` rejects any duplicate
+attempt or unkeyed execution; `successfulAtMostOnce` permits failed retries but rejects multiple
+successful executions for one key. Both fail closed when arguments are malformed or a configured
+key path is missing. The same `sideEffects` block can be attached to a hosted Headless or
+crash-recovery scenario. Both at-most-once predicates are vacuously true when no matching call
+exists, so pair them with `sideEffect.executionCount` when at least one execution is required.
+
 ## Session evidence
 
 Headless runs generate a final overlay that sets the JSONL backend to `compression: none` and
@@ -231,6 +286,8 @@ Headless runs generate a final overlay that sets the JSONL backend to `compressi
 - turn and step enclosure;
 - open and interrupted turn counts;
 - event-type and turn-reason counts;
+- parent/child edges, subagent count, delegation depth, orphan parents, duplicate IDs, and cycles;
+- native and Code Mode side-effect attempts correlated with their durable results;
 - malformed or unexpectedly packed rows.
 
 Headless scenarios receive implicit safety assertions unless they override the same type:
@@ -239,7 +296,8 @@ Headless scenarios receive implicit safety assertions unless they override the s
 - process exited with `0`;
 - at least one session exists;
 - all sequences are contiguous;
-- no turn remains open.
+- no turn remains open;
+- the persisted session graph is valid.
 
 Crash-recovery scenarios instead receive implicit transition assertions unless overridden:
 
@@ -247,11 +305,21 @@ Crash-recovery scenarios instead receive implicit transition assertions unless o
 - at least one turn is open before recovery;
 - the recovery process exits with `0` before its bound;
 - the probe cold-loads at least one session;
-- final sequences are contiguous, no turn remains open, and at least one turn is `interrupted`.
+- final sequences are contiguous, no turn remains open, at least one turn is `interrupted`, and the
+  persisted session graph is valid.
 
 Available hosted assertions include `process.exitCode`, `process.timedOut`, `session.count`,
 `session.sequenceContiguous`, `session.openTurnCount`, `session.interruptedTurnCount`,
-`session.turnReasonCount`, and `session.eventCount`. Two-boot runs additionally expose
+`session.turnReasonCount`, `session.eventCount`, `session.graph.rootCount`,
+`session.graph.edgeCount`, `session.graph.subagentCount`, `session.graph.orphanCount`,
+`session.graph.cycleCount`, `session.graph.maxDepth`, `session.graph.depthMismatchCount`,
+`session.graph.duplicateIdCount`, `session.graph.valid`, and `session.graph.depthConsistent`.
+Configured ledgers expose `sideEffect.executionCount`, `sideEffect.succeededCount`,
+`sideEffect.failedCount`, `sideEffect.unsettledCount`, `sideEffect.uniqueKeyCount`,
+`sideEffect.missingKeyCount`, `sideEffect.invalidArgumentCount`,
+`sideEffect.duplicateAttemptCount`, `sideEffect.duplicateSuccessCount`, `sideEffect.atMostOnce`, and
+`sideEffect.successfulAtMostOnce`; each requires `effect: <sideEffects.id>`. Two-boot runs
+additionally expose
 `crash.readyObserved`, `crash.exitCode`, `crash.openTurnCount`, `recovery.exitCode`,
 `recovery.timedOut`, and `recovery.loadedSessionCount`.
 
@@ -303,9 +371,10 @@ Exit codes:
 
 - `0.1`: deterministic tool timeout/throw injection, assertions, JSON report — complete
 - `0.2`: Replay LLM faults, isolated Headless runner, session audit, JUnit — complete
-- `0.3`: deliberate process kill/restart and interrupted-turn recovery across two boots — current
-- `0.4`: nested-agent session graphs and side-effect/idempotency assertions
-- `1.0`: stable scenario contract, compatibility matrix, and HTML timeline
+- `0.3`: deliberate process kill/restart and interrupted-turn recovery across two boots — complete
+- `0.4`: nested-agent session graphs and side-effect/idempotency assertions — current
+- `0.5`: cross-version compatibility matrix and HTML evidence timeline
+- `1.0`: stable scenario/report contracts and maintained ecosystem adapters
 
 ## Safety
 

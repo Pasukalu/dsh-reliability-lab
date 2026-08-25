@@ -72,6 +72,17 @@ export interface ReplayConfig {
   paceMs: number
 }
 
+export interface SessionAuditConfig {
+  sessionRoot: string
+}
+
+export interface SideEffectRule {
+  id: string
+  tool: string
+  source?: 'native' | 'code' | 'all'
+  keyPaths?: string[]
+}
+
 export interface ScenarioV1 {
   version: 1
   name: string
@@ -80,7 +91,63 @@ export interface ScenarioV1 {
   fixture?: { calls: FixtureCall[] }
   runtime?: HeadlessRuntime | CrashRecoveryRuntime
   replay?: ReplayConfig
+  audit?: SessionAuditConfig
+  sideEffects?: SideEffectRule[]
   assertions: Array<Record<string, unknown> & { type: string }>
+}
+
+export interface SessionGraphAnalysis {
+  nodeCount: number
+  rootCount: number
+  edgeCount: number
+  resolvedEdgeCount: number
+  subagentCount: number
+  orphanCount: number
+  duplicateIdCount: number
+  cycleCount: number
+  maxDepth: number
+  depthMismatchCount: number
+  depthConsistent: boolean
+  valid: boolean
+  nodes: Array<Record<string, unknown>>
+  edges: Array<Record<string, unknown>>
+  orphans: Array<Record<string, unknown>>
+  duplicateIds: string[]
+  cycles: string[][]
+  depthMismatches: Array<Record<string, unknown>>
+  headerIssues: Array<Record<string, unknown>>
+}
+
+export interface SideEffectSummary {
+  executionCount: number
+  succeededCount: number
+  failedCount: number
+  unsettledCount: number
+  uniqueKeyCount: number
+  missingKeyCount: number
+  invalidArgumentCount: number
+  duplicateAttemptCount: number
+  duplicateSuccessCount: number
+  atMostOnce: boolean
+  successfulAtMostOnce: boolean
+}
+
+export interface SideEffectLedger {
+  id: string
+  tool: string
+  source: 'native' | 'code' | 'all'
+  keyPaths: string[]
+  summary: SideEffectSummary
+  keys: Array<Record<string, unknown>>
+  unkeyedCalls: Array<Record<string, unknown>>
+}
+
+export interface SideEffectAnalysis {
+  ruleCount: number
+  executionCount: number
+  duplicateAttemptCount: number
+  duplicateSuccessCount: number
+  byId: Record<string, SideEffectLedger>
 }
 
 export type ReplayEntry =
@@ -128,6 +195,10 @@ export function loadScenarioSync(file: string): ScenarioV1
 export function runScenario(
   scenario: unknown,
   options?: { source?: string; runRoot?: string },
+): Promise<Record<string, unknown>>
+export function runSessionAuditScenario(
+  scenario: unknown,
+  options?: { source?: string },
 ): Promise<Record<string, unknown>>
 export function runHeadlessScenario(
   scenario: unknown,
@@ -185,9 +256,23 @@ export function parseSessionJsonl(text: string, source?: string, options?: { all
 }
 export function analyzeSessionLog(input: string | Record<string, unknown>, source?: string): Record<string, unknown>
 export function inspectSessionFile(file: string): Promise<Record<string, unknown>>
-export function inspectSessionRoot(root: string): Promise<Record<string, unknown>>
+export function inspectSessionRoot(
+  root: string,
+  options?: { sideEffects?: SideEffectRule[] },
+): Promise<Record<string, unknown>>
 export function findSessionLogs(root: string): Promise<string[]>
 export function deriveReplayEntries(input: string | Record<string, unknown>, source?: string): ReplayEntry[]
+export function analyzeSessionGraph(
+  sessions: Array<{ file: string; header?: Record<string, unknown> }>,
+): SessionGraphAnalysis
+export function analyzeSideEffects(
+  sessions: Array<{
+    file: string
+    header?: Record<string, unknown>
+    events: Array<Record<string, unknown>>
+  }>,
+  rules?: SideEffectRule[],
+): SideEffectAnalysis
 
 export class ScenarioValidationError extends Error {
   issues: string[]
@@ -216,4 +301,4 @@ export class FaultController {
 export function createFaultController(scenario: ScenarioV1): FaultController
 export const faultCodes: Readonly<{ timeout: string; throw: string }>
 export const SCENARIO_VERSION: 1
-export const REPORT_VERSION: 3
+export const REPORT_VERSION: 4

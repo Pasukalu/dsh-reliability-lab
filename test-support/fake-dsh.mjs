@@ -16,16 +16,38 @@ function jsonl(rows) {
 async function writeFakeSession(open) {
   await mkdir(sessionDirectory, { recursive: true })
   const reason = process.env.FAKE_DSH_TURN_REASON ?? 'completed'
-  const events = [
-    { type: 'turn/start', seq: 0, time: 0, data: { turn: 1 } },
-    { type: 'step/start', seq: 1, time: 0, data: { turn: 1, step: 1 } },
-  ]
+  const events = []
+  const append = (type, data) => events.push({ type, seq: events.length, time: 0, data })
+  append('turn/start', { turn: 1 })
+  append('step/start', { turn: 1, step: 1 })
+  if (process.env.FAKE_DSH_PUBLISH === '1') {
+    append('tool/call', {
+      turn: 1,
+      step: 1,
+      callId: 'fake-publish-1',
+      name: 'release_publish',
+      arguments: JSON.stringify({ releaseId: 'fake-release', privatePayload: 'fake-private' }),
+    })
+    append('tool/result', {
+      turn: 1,
+      step: 1,
+      message: {
+        id: 'fake-publish-message-1',
+        role: 'user',
+        source: { kind: 'tool', callId: 'fake-publish-1' },
+        content: [{
+          type: 'tool-result',
+          toolCallId: 'fake-publish-1',
+          content: [{ type: 'text', text: 'published' }],
+          isError: false,
+        }],
+      },
+    })
+  }
   if (!open) {
-    events.push(
-      { type: 'llm/retry', seq: 2, time: 0, data: { turn: 1, step: 1, retry: 1 } },
-      { type: 'step/end', seq: 3, time: 0, data: { turn: 1, step: 1 } },
-      { type: 'turn/end', seq: 4, time: 0, data: { turn: 1, reason: { kind: reason } } },
-    )
+    append('llm/retry', { turn: 1, step: 1, retry: 1 })
+    append('step/end', { turn: 1, step: 1 })
+    append('turn/end', { turn: 1, reason: { kind: reason } })
   }
   await writeFile(sessionFile, jsonl([header, ...events]), 'utf8')
 }
@@ -74,7 +96,7 @@ async function recoverSessions() {
     if (closers.length > 0) await appendFile(file, jsonl(closers), 'utf8')
   }
   const report = {
-    schemaVersion: 3,
+    schemaVersion: 4,
     source: 'dsh-recovery-probe',
     generatedAt: new Date().toISOString(),
     status: files.length > 0 ? 'passed' : 'failed',

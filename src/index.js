@@ -3,6 +3,7 @@ export { createFaultController, FaultController, InjectedFaultError, faultCodes 
 export { parseScenario, loadScenario, loadScenarioSync } from './scenario.js'
 export { validateScenario, ScenarioValidationError, SCENARIO_VERSION, REPORT_VERSION } from './contracts.js'
 export { runScenario } from './runner.js'
+export { runSessionAuditScenario } from './audit-runner.js'
 export {
   runHeadlessScenario,
   runCrashRecoveryScenario,
@@ -35,3 +36,5 @@ export {
   deriveReplayEntries,
   SessionLogError,
 } from './session-log.js'
+export { analyzeSessionGraph } from './session-graph.js'
+export { analyzeSideEffects } from './side-effects.js'

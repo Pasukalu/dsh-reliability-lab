@@ -1,0 +1,44 @@
+version: 1
+name: audit nested agents and release idempotency
+
+audit:
+  sessionRoot: ./fixtures/nested-sessions
+
+sideEffects:
+  - id: release-publish
+    tool: release_publish
+    source: all
+    keyPaths:
+      - /releaseId
+
+assertions:
+  - type: session.graph.rootCount
+    equals: 1
+  - type: session.graph.edgeCount
+    equals: 2
+  - type: session.graph.subagentCount
+    equals: 2
+  - type: session.graph.maxDepth
+    equals: 2
+  - type: session.graph.depthMismatchCount
+    equals: 0
+  - type: session.graph.valid
+    equals: true
+  - type: sideEffect.executionCount
+    effect: release-publish
+    equals: 2
+  - type: sideEffect.succeededCount
+    effect: release-publish
+    equals: 1
+  - type: sideEffect.failedCount
+    effect: release-publish
+    equals: 1
+  - type: sideEffect.duplicateAttemptCount
+    effect: release-publish
+    equals: 0
+  - type: sideEffect.atMostOnce
+    effect: release-publish
+    equals: true
+  - type: sideEffect.successfulAtMostOnce
+    effect: release-publish
+    equals: true

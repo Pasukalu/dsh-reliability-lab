@@ -13,6 +13,11 @@ test('orchestrates an isolated headless process and audits its durable session',
   scenario.runtime.command = process.execPath
   scenario.runtime.commandArgs = [resolve('test-support/fake-dsh.mjs')]
   delete scenario.runtime.homeTemplate
+  scenario.sideEffects = [{ id: 'publish', tool: 'release_publish', source: 'all', keyPaths: ['/releaseId'] }]
+  scenario.assertions.push(
+    { type: 'sideEffect.executionCount', effect: 'publish', equals: 0 },
+    { type: 'sideEffect.atMostOnce', effect: 'publish', equals: true },
+  )
   const runRoot = await mkdtemp(join(tmpdir(), 'dsh-rel-headless-test-'))
 
   const report = await runHeadlessScenario(scenario, { source: scenarioFile, runRoot })
@@ -23,6 +28,8 @@ test('orchestrates an isolated headless process and audits its durable session',
   assert.equal(report.sessions.count, 1)
   assert.equal(report.sessions.sequenceContiguous, true)
   assert.equal(report.summary.replayFaults, 1)
+  assert.equal(report.sessions.graph.valid, true)
+  assert.equal(report.sessions.sideEffects.byId.publish.summary.executionCount, 0)
   assert.equal(report.infrastructureErrors.length, 0)
   const patch = await readFile(report.artifacts.patchFile, 'utf8')
   assert.match(patch, /session-persistence-jsonl/)
@@ -59,6 +66,45 @@ test('bounds a stalled headless process and lets the scenario assert the termina
   assert.equal(report.status, 'passed')
   assert.equal(report.process.timedOut, true)
   assert.equal(report.process.exitCode, null)
+})
+
+test('audits a hosted side effect without requiring a fault rule', async () => {
+  const runRoot = await mkdtemp(join(tmpdir(), 'dsh-rel-side-effect-test-'))
+  const scenario = {
+    version: 1,
+    name: 'hosted side-effect audit',
+    runtime: {
+      mode: 'headless',
+      task: 'publish once',
+      command: process.execPath,
+      commandArgs: [resolve('test-support/fake-dsh.mjs')],
+      env: { FAKE_DSH_PUBLISH: '1' },
+    },
+    sideEffects: [{ id: 'publish', tool: 'release_publish', keyPaths: ['/releaseId'] }],
+    assertions: [
+      { type: 'sideEffect.executionCount', effect: 'publish', equals: 1 },
+      { type: 'sideEffect.succeededCount', effect: 'publish', equals: 1 },
+      { type: 'sideEffect.atMostOnce', effect: 'publish', equals: true },
+    ],
+  }
+
+  const report = await runHeadlessScenario(scenario, { runRoot })
+
+  assert.equal(report.status, 'passed')
+  assert.deepEqual(report.sessions.sideEffects.byId.publish.summary, {
+    executionCount: 1,
+    succeededCount: 1,
+    failedCount: 0,
+    unsettledCount: 0,
+    uniqueKeyCount: 1,
+    missingKeyCount: 0,
+    invalidArgumentCount: 0,
+    duplicateAttemptCount: 0,
+    duplicateSuccessCount: 0,
+    atMostOnce: true,
+    successfulAtMostOnce: true,
+  })
+  assert.doesNotMatch(JSON.stringify(report), /fake-private|fake-release/)
 })
 
 test('kills at a replay marker and cold-recovers the interrupted turn on a second boot', async () => {

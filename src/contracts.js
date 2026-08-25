@@ -1,5 +1,5 @@
 export const SCENARIO_VERSION = 1
-export const REPORT_VERSION = 3
+export const REPORT_VERSION = 4
 
 const assertionTypes = new Set([
   'fault.injected',
@@ -20,6 +20,27 @@ const assertionTypes = new Set([
   'session.interruptedTurnCount',
   'session.turnReasonCount',
   'session.eventCount',
+  'session.graph.rootCount',
+  'session.graph.edgeCount',
+  'session.graph.subagentCount',
+  'session.graph.orphanCount',
+  'session.graph.cycleCount',
+  'session.graph.maxDepth',
+  'session.graph.depthMismatchCount',
+  'session.graph.duplicateIdCount',
+  'session.graph.valid',
+  'session.graph.depthConsistent',
+  'sideEffect.executionCount',
+  'sideEffect.succeededCount',
+  'sideEffect.failedCount',
+  'sideEffect.unsettledCount',
+  'sideEffect.uniqueKeyCount',
+  'sideEffect.missingKeyCount',
+  'sideEffect.invalidArgumentCount',
+  'sideEffect.duplicateAttemptCount',
+  'sideEffect.duplicateSuccessCount',
+  'sideEffect.atMostOnce',
+  'sideEffect.successfulAtMostOnce',
 ])
 
 const replayChunkTypes = new Set([
@@ -188,6 +209,60 @@ function validateReplay(replay, issues) {
   }
 }
 
+function validateAudit(audit, issues) {
+  if (!isObject(audit)) {
+    issues.push('audit must be an object')
+    return
+  }
+  if (typeof audit.sessionRoot !== 'string' || audit.sessionRoot.trim() === '') {
+    issues.push('audit.sessionRoot must be a non-empty string')
+  }
+}
+
+function validateSideEffects(sideEffects, issues) {
+  if (!Array.isArray(sideEffects) || sideEffects.length === 0) {
+    issues.push('sideEffects must be a non-empty array when provided')
+    return
+  }
+  const ids = new Set()
+  sideEffects.forEach((rule, index) => {
+    const path = `sideEffects[${index}]`
+    if (!isObject(rule)) {
+      issues.push(`${path} must be an object`)
+      return
+    }
+    if (typeof rule.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(rule.id)) {
+      issues.push(`${path}.id must use letters, digits, dot, underscore, or hyphen`)
+    } else if (ids.has(rule.id)) {
+      issues.push(`${path}.id duplicates ${JSON.stringify(rule.id)}`)
+    } else {
+      ids.add(rule.id)
+    }
+    if (typeof rule.tool !== 'string' || rule.tool.trim() === '') {
+      issues.push(`${path}.tool must be a non-empty string`)
+    }
+    if (rule.source === undefined) rule.source = 'all'
+    if (!['native', 'code', 'all'].includes(rule.source)) {
+      issues.push(`${path}.source must be "native", "code", or "all"`)
+    }
+    if (rule.keyPaths === undefined) rule.keyPaths = []
+    if (!Array.isArray(rule.keyPaths)) {
+      issues.push(`${path}.keyPaths must be an array`)
+    } else {
+      const pointers = new Set()
+      rule.keyPaths.forEach((pointer, pointerIndex) => {
+        if (typeof pointer !== 'string' || !pointer.startsWith('/')) {
+          issues.push(`${path}.keyPaths[${pointerIndex}] must be a JSON Pointer beginning with "/"`)
+        } else if (pointers.has(pointer)) {
+          issues.push(`${path}.keyPaths[${pointerIndex}] duplicates ${JSON.stringify(pointer)}`)
+        } else {
+          pointers.add(pointer)
+        }
+      })
+    }
+  })
+}
+
 /**
  * Validate and normalize a Scenario v1 document.
  * The returned object is a detached clone and can be safely enriched with runtime state.
@@ -211,7 +286,22 @@ export function validateScenario(input, source = 'scenario') {
     issues.push('seed must be a non-negative integer')
   }
 
-  if (!Array.isArray(scenario.faults) || scenario.faults.length === 0) {
+  if (scenario.audit !== undefined) validateAudit(scenario.audit, issues)
+  if (scenario.sideEffects !== undefined) validateSideEffects(scenario.sideEffects, issues)
+  if (
+    scenario.faults === undefined &&
+    (scenario.audit !== undefined || scenario.sideEffects !== undefined)
+  ) {
+    scenario.faults = []
+  }
+
+  if (!Array.isArray(scenario.faults)) {
+    issues.push('faults must contain at least one fault rule')
+  } else if (
+    scenario.faults.length === 0 &&
+    scenario.audit === undefined &&
+    scenario.sideEffects === undefined
+  ) {
     issues.push('faults must contain at least one fault rule')
   } else {
     const faultIds = new Set()
@@ -309,8 +399,22 @@ export function validateScenario(input, source = 'scenario') {
 
   if (scenario.runtime !== undefined) validateRuntime(scenario.runtime, issues)
   if (scenario.replay !== undefined) validateReplay(scenario.replay, issues)
-  if (scenario.runtime !== undefined && scenario.fixture !== undefined) {
-    issues.push('runtime and fixture are mutually exclusive execution modes')
+  const executionModes = ['runtime', 'fixture', 'audit'].filter((key) => scenario[key] !== undefined)
+  if (executionModes.length > 1) {
+    issues.push(`${executionModes.join(', ')} are mutually exclusive execution modes`)
+  }
+  if (scenario.audit !== undefined && scenario.replay !== undefined) {
+    issues.push('audit and replay are mutually exclusive')
+  }
+  if (scenario.fixture !== undefined && scenario.sideEffects !== undefined) {
+    issues.push('sideEffects require hosted session logs or audit.sessionRoot')
+  }
+  if (
+    scenario.sideEffects !== undefined &&
+    scenario.runtime === undefined &&
+    scenario.audit === undefined
+  ) {
+    issues.push('sideEffects require runtime or audit.sessionRoot')
   }
   if (
     scenario.runtime !== undefined &&
@@ -353,6 +457,11 @@ export function validateScenario(input, source = 'scenario') {
   if (!Array.isArray(scenario.assertions)) {
     issues.push('assertions must be an array')
   } else {
+    const sideEffectIds = new Set(
+      (Array.isArray(scenario.sideEffects) ? scenario.sideEffects : [])
+        .filter((rule) => isObject(rule) && typeof rule.id === 'string')
+        .map((rule) => rule.id),
+    )
     scenario.assertions.forEach((assertion, index) => {
       const path = `assertions[${index}]`
       if (!isObject(assertion)) {
@@ -362,6 +471,13 @@ export function validateScenario(input, source = 'scenario') {
       if (!assertionTypes.has(assertion.type)) {
         issues.push(`${path}.type is not supported in Scenario v1`)
         return
+      }
+      if (assertion.type.startsWith('sideEffect.')) {
+        if (typeof assertion.effect !== 'string' || assertion.effect.trim() === '') {
+          issues.push(`${path}.effect must be a non-empty side-effect rule id`)
+        } else if (!sideEffectIds.has(assertion.effect)) {
+          issues.push(`${path}.effect references unknown side-effect rule ${JSON.stringify(assertion.effect)}`)
+        }
       }
       if (assertion.type === 'tool.callCount') {
         if (typeof assertion.tool !== 'string' || assertion.tool.trim() === '') {
@@ -374,6 +490,23 @@ export function validateScenario(input, source = 'scenario') {
         'session.count',
         'session.openTurnCount',
         'session.interruptedTurnCount',
+        'session.graph.rootCount',
+        'session.graph.edgeCount',
+        'session.graph.subagentCount',
+        'session.graph.orphanCount',
+        'session.graph.cycleCount',
+        'session.graph.maxDepth',
+        'session.graph.depthMismatchCount',
+        'session.graph.duplicateIdCount',
+        'sideEffect.executionCount',
+        'sideEffect.succeededCount',
+        'sideEffect.failedCount',
+        'sideEffect.unsettledCount',
+        'sideEffect.uniqueKeyCount',
+        'sideEffect.missingKeyCount',
+        'sideEffect.invalidArgumentCount',
+        'sideEffect.duplicateAttemptCount',
+        'sideEffect.duplicateSuccessCount',
       ].includes(assertion.type)) {
         validateComparison(assertion, path, issues)
       } else if (['process.exitCode', 'crash.exitCode', 'recovery.exitCode'].includes(assertion.type)) {
@@ -388,6 +521,10 @@ export function validateScenario(input, source = 'scenario') {
         'crash.readyObserved',
         'recovery.timedOut',
         'session.sequenceContiguous',
+        'session.graph.valid',
+        'session.graph.depthConsistent',
+        'sideEffect.atMostOnce',
+        'sideEffect.successfulAtMostOnce',
       ].includes(assertion.type)) {
         if (typeof assertion.equals !== 'boolean') issues.push(`${path}.equals must be a boolean`)
       } else if (assertion.type === 'session.turnReasonCount') {

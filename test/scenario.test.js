@@ -102,3 +102,64 @@ test('rejects crash-recovery without a selected hang fault', () => {
     (error) => error instanceof ScenarioValidationError && /requires at least one LLM hang fault/.test(error.message),
   )
 })
+
+test('normalizes a read-only session audit with side-effect rules', () => {
+  const scenario = parseScenario(JSON.stringify({
+    version: 1,
+    name: 'audit sessions',
+    audit: { sessionRoot: './sessions' },
+    sideEffects: [{ id: 'publish', tool: 'release_publish', keyPaths: ['/release/id'] }],
+    assertions: [
+      { type: 'session.graph.valid', equals: true },
+      { type: 'sideEffect.atMostOnce', effect: 'publish', equals: true },
+    ],
+  }))
+
+  assert.deepEqual(scenario.faults, [])
+  assert.equal(scenario.sideEffects[0].source, 'all')
+  assert.equal(scenario.assertions[1].effect, 'publish')
+})
+
+test('rejects unknown side-effect assertion ids and invalid JSON Pointers', () => {
+  assert.throws(
+    () => parseScenario(JSON.stringify({
+      version: 1,
+      name: 'bad ledger',
+      audit: { sessionRoot: './sessions' },
+      sideEffects: [{ id: 'publish', tool: 'release_publish', keyPaths: ['releaseId'] }],
+      assertions: [{ type: 'sideEffect.executionCount', effect: 'missing', equals: 1 }],
+    })),
+    (error) => {
+      assert.ok(error instanceof ScenarioValidationError)
+      assert.match(error.message, /JSON Pointer beginning with/)
+      assert.match(error.message, /unknown side-effect rule/)
+      return true
+    },
+  )
+})
+
+test('reports a malformed sideEffects container as a validation error', () => {
+  assert.throws(
+    () => parseScenario(JSON.stringify({
+      version: 1,
+      name: 'malformed ledger config',
+      audit: { sessionRoot: './sessions' },
+      sideEffects: { id: 'publish' },
+      assertions: [{ type: 'sideEffect.atMostOnce', effect: 'publish', equals: true }],
+    })),
+    (error) => error instanceof ScenarioValidationError && /sideEffects must be a non-empty array/.test(error.message),
+  )
+})
+
+test('rejects mutually exclusive audit and runtime modes', () => {
+  assert.throws(
+    () => parseScenario(JSON.stringify({
+      version: 1,
+      name: 'ambiguous execution',
+      audit: { sessionRoot: './sessions' },
+      runtime: { mode: 'headless', task: 'run' },
+      faults: [{ target: 'tool', tool: 'noop', effect: { type: 'throw' } }],
+    })),
+    (error) => error instanceof ScenarioValidationError && /mutually exclusive execution modes/.test(error.message),
+  )
+})

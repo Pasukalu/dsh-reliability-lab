@@ -7,4 +7,5 @@ export {
   findSessionLogs,
   deriveReplayEntries,
   type ReplayEntry,
+  type SideEffectRule,
 } from './index.js'
