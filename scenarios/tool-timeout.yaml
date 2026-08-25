@@ -1,0 +1,37 @@
+version: 1
+name: recover after first tool timeout
+seed: 42
+
+faults:
+  - id: first-write-timeout
+    target: tool
+    tool: fs_write
+    occurrence: 1
+    effect:
+      type: timeout
+      durationMs: 1
+      message: simulated write timeout
+
+fixture:
+  calls:
+    - tool: fs_write
+      arguments:
+        path: result.txt
+        content: completed
+      result:
+        text: completed
+    - tool: fs_write
+      arguments:
+        path: result.txt
+        content: completed
+      result:
+        text: completed
+
+assertions:
+  - type: fault.injected
+    count: 1
+  - type: tool.callCount
+    tool: fs_write
+    equals: 2
+  - type: result.errorCount
+    count: 1

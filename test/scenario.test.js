@@ -1,0 +1,42 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { parseScenario } from '../src/scenario.js'
+import { ScenarioValidationError } from '../src/contracts.js'
+
+test('parses the block-style YAML Scenario v1 example', async () => {
+  const text = await readFile(resolve('scenarios/tool-timeout.yaml'), 'utf8')
+  const scenario = parseScenario(text, 'tool-timeout.yaml')
+
+  assert.equal(scenario.version, 1)
+  assert.equal(scenario.faults[0].effect.type, 'timeout')
+  assert.equal(scenario.fixture.calls.length, 2)
+  assert.equal(scenario.fixture.calls[0].arguments.path, 'result.txt')
+  assert.equal(scenario.assertions[1].equals, 2)
+})
+
+test('accepts JSON because JSON is a YAML subset', () => {
+  const scenario = parseScenario(JSON.stringify({
+    version: 1,
+    name: 'json scenario',
+    faults: [{ target: 'tool', tool: 'bash', effect: { type: 'throw' } }],
+  }))
+
+  assert.equal(scenario.seed, 1)
+  assert.equal(scenario.faults[0].occurrence, 1)
+  assert.equal(scenario.faults[0].id, 'fault-1')
+})
+
+test('reports all important validation errors together', () => {
+  assert.throws(
+    () => parseScenario('version: 2\nname: ""\nfaults: []'),
+    (error) => {
+      assert.ok(error instanceof ScenarioValidationError)
+      assert.match(error.message, /version must equal 1/)
+      assert.match(error.message, /name must be a non-empty string/)
+      assert.match(error.message, /faults must contain at least one fault rule/)
+      return true
+    },
+  )
+})

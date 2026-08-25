@@ -1,0 +1,7 @@
+node_modules/
+lib/
+coverage/
+.dsh-rel/
+*.tgz
+*.log
+.DS_Store

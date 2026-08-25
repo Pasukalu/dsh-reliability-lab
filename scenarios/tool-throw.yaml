@@ -1,0 +1,29 @@
+version: 1
+name: injected tool exception is observable
+seed: 7
+
+faults:
+  - id: first-shell-throw
+    target: tool
+    tool: bash
+    occurrence: 1
+    effect:
+      type: throw
+      message: simulated executor failure
+
+fixture:
+  calls:
+    - tool: bash
+      arguments:
+        command: test command
+      result:
+        text: command completed
+
+assertions:
+  - type: fault.injected
+    count: 1
+  - type: tool.callCount
+    tool: bash
+    equals: 1
+  - type: result.errorCount
+    count: 1

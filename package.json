@@ -1,0 +1,62 @@
+{
+  "name": "dsh-reliability-lab",
+  "version": "0.1.0-alpha.0",
+  "description": "Deterministic fault injection and recovery testing for DeepSeek Harness agents.",
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    },
+    "./contracts": {
+      "types": "./lib/contracts.d.ts",
+      "import": "./lib/contracts.js"
+    }
+  },
+  "bin": {
+    "dsh-rel": "./lib/cli.js"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "SECURITY.md",
+    "scenarios",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test",
+    "check": "node scripts/check-syntax.mjs && node --test",
+    "dev": "node src/cli.js",
+    "prepack": "pnpm run check && pnpm run build"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "fault-injection",
+    "reliability-testing",
+    "ai-agents"
+  ],
+  "author": "Pasukalu",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": ">=0.1.0-rc.1 <0.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh": {
+      "optional": true
+    }
+  }
+}
