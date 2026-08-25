@@ -16,6 +16,10 @@ import {
   createContractPack,
   validateContractDocument,
 } from './contract-pack.js'
+import {
+  AdapterManifestValidationError,
+  runAdapterConformance,
+} from './adapter-conformance.js'
 import { PACKAGE_VERSION } from './version.js'
 
 const VERSION = PACKAGE_VERSION
@@ -26,6 +30,7 @@ function help() {
 Usage:
   dsh-rel contracts [--output <contract-pack.json>]
   dsh-rel verify <document.json> [--kind <auto|scenario|report|matrix>]
+  dsh-rel conformance <adapter-manifest.json> [--output <result.json>]
   dsh-rel validate <scenario.yaml>
   dsh-rel run <scenario.yaml> [--output <report.json>] [--junit <report.xml>]
               [--html <report.html>] [--harness-version <version>]
@@ -40,6 +45,8 @@ Usage:
 Commands:
   contracts  Export versioned JSON Schemas, adapter capabilities, and a stable fingerprint.
   verify     Detect and validate a Scenario v1, Report v5, or Matrix v1 JSON document.
+  conformance
+             Check an adapter manifest and confined JSON fixtures without executing adapter code.
   validate   Parse and validate a Scenario v1 document.
   run        Execute a fixture, session audit, or isolated DSH Headless/recovery scenario.
   html       Render one self-contained, script-free HTML evidence timeline.
@@ -109,6 +116,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (![
     'contracts',
     'verify',
+    'conformance',
     'validate',
     'run',
     'html',
@@ -136,6 +144,8 @@ export async function main(argv = process.argv.slice(2)) {
   if (!file || file.startsWith('--')) {
     const input = command === 'verify'
       ? 'one JSON contract document'
+      : command === 'conformance'
+        ? 'one adapter manifest'
       : ['html', 'matrix'].includes(command)
       ? 'at least one JSON report'
       : command === 'inspect-session' ? 'a session JSONL file' : 'a scenario file'
@@ -155,6 +165,37 @@ export async function main(argv = process.argv.slice(2)) {
         : `matrixVersion=${result.document.matrixVersion}`
     console.log(`valid ${result.kind} contract: ${discriminator}`)
     return 0
+  }
+
+  if (command === 'conformance') {
+    const files = positionalFiles(argv)
+    if (files.length !== 1) throw new Error('conformance requires exactly one adapter manifest')
+    const manifestFile = resolve(file)
+    let manifest
+    try {
+      manifest = await readJson(manifestFile, 'adapter manifest')
+    } catch (error) {
+      throw new AdapterManifestValidationError(
+        [error instanceof Error ? error.message : String(error)],
+        manifestFile,
+      )
+    }
+    const result = await runAdapterConformance(manifest, { source: manifestFile })
+    const outputFile = option(argv, '--output') ?? join(
+      process.cwd(),
+      '.dsh-rel',
+      'conformance',
+      `${slug(result.adapter.name)}-${Date.now()}.json`,
+    )
+    const output = await writeJsonReport(outputFile, result)
+    console.log(
+      `${result.status === 'passed' ? 'PASS' : 'FAIL'} ` +
+      `${result.adapter.name}@${result.adapter.version} ` +
+      `checks=${result.summary.passedChecks}/${result.summary.checks} ` +
+      `fixtures=${result.summary.passedFixtures}/${result.summary.fixtures}`,
+    )
+    console.log(`conformance=${output}`)
+    return result.status === 'passed' ? 0 : 1
   }
 
   if (command === 'html') {

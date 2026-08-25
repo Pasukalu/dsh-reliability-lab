@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 1,
+  "protocolVersion": 2,
+  "adapter": {
+    "name": "@example/dsh-rel-adapter",
+    "version": "0.1.0"
+  },
+  "contractPack": {
+    "version": 1,
+    "fingerprint": {
+      "algorithm": "sha256",
+      "value": "4fc3ab2195a5471122db88a5dadb58c85059049470d5e2a3fdca7fdc02f53b42"
+    }
+  },
+  "capabilities": [
+    "tool-faults"
+  ],
+  "fixtures": [
+    {
+      "id": "tool-timeout-input",
+      "path": "fixtures/tool-timeout.json",
+      "kind": "scenario",
+      "direction": "consumes",
+      "capabilities": [
+        "tool-faults"
+      ]
+    }
+  ]
+}

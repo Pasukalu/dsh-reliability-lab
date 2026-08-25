@@ -3,6 +3,16 @@
 All notable changes to `dsh-reliability-lab` are documented here. Versions follow Semantic
 Versioning; prereleases may still change Scenario and report contracts.
 
+## 0.7.0-alpha.0 — 2026-08-25
+
+- Add Adapter Manifest v1 and adapter protocol v2 with exact contract-pack fingerprint binding,
+  stable capabilities, fixture directions, and explicit capability coverage.
+- Add the code-free `conformance` CLI and programmatic API for confined Scenario, Report, and Matrix
+  JSON fixtures.
+- Bound fixture input size, reject path and symlink escapes, omit fixture payloads from results, and
+  distinguish malformed manifests from failed conformance checks.
+- Ship a passing adapter example and run it across every Node/OS CI lane.
+
 ## 0.6.0-alpha.0 — 2026-08-25
 
 - Add a fingerprinted contract pack for Scenario v1, Evidence Report v5, and Compatibility Matrix

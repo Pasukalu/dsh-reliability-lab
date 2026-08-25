@@ -10,9 +10,12 @@ import { COMPATIBILITY_MATRIX_VERSION } from './compatibility.js'
 import { PACKAGE_VERSION } from './version.js'
 
 export const CONTRACT_PACK_VERSION = 1
-export const ADAPTER_PROTOCOL_VERSION = 1
+export const ADAPTER_PROTOCOL_VERSION = 2
+export const ADAPTER_MANIFEST_VERSION = 1
+export const ADAPTER_CONFORMANCE_VERSION = 1
 
 export const CONTRACT_KINDS = Object.freeze(['scenario', 'report', 'matrix'])
+export const ADAPTER_DIRECTIONS = Object.freeze(['consumes', 'produces'])
 export const REPORT_STATUSES = Object.freeze(['passed', 'failed', 'running'])
 export const OFFICIAL_REPORT_SOURCES = Object.freeze([
   'offline-fixture',
@@ -23,6 +26,7 @@ export const OFFICIAL_REPORT_SOURCES = Object.freeze([
   'dsh-recovery-probe',
 ])
 export const CAPABILITY_IDS = Object.freeze([
+  'adapter-conformance',
   'assertions',
   'crash-recovery',
   'headless',
@@ -313,6 +317,87 @@ export const MATRIX_JSON_SCHEMA = deepFreeze({
   additionalProperties: true,
 })
 
+export const ADAPTER_MANIFEST_JSON_SCHEMA = deepFreeze({
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: `urn:dsh-reliability-lab:adapter-manifest:v${ADAPTER_MANIFEST_VERSION}`,
+  title: `dsh-reliability-lab Adapter Manifest v${ADAPTER_MANIFEST_VERSION}`,
+  description: 'Static adapter identity, protocol binding, capabilities, and contract fixtures.',
+  type: 'object',
+  required: [
+    'manifestVersion',
+    'protocolVersion',
+    'adapter',
+    'contractPack',
+    'capabilities',
+    'fixtures',
+  ],
+  properties: {
+    manifestVersion: { const: ADAPTER_MANIFEST_VERSION },
+    protocolVersion: { type: 'integer', minimum: 1 },
+    adapter: {
+      type: 'object',
+      required: ['name', 'version'],
+      properties: {
+        name: {
+          type: 'string',
+          pattern: '^(?:@[A-Za-z0-9][A-Za-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._-]*$',
+        },
+        version: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9.+_-]*$' },
+      },
+      additionalProperties: true,
+    },
+    contractPack: {
+      type: 'object',
+      required: ['version', 'fingerprint'],
+      properties: {
+        version: { type: 'integer', minimum: 1 },
+        fingerprint: {
+          type: 'object',
+          required: ['algorithm', 'value'],
+          properties: {
+            algorithm: { const: 'sha256' },
+            value: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: true,
+    },
+    capabilities: {
+      type: 'array',
+      minItems: 1,
+      uniqueItems: true,
+      items: { enum: CAPABILITY_IDS },
+    },
+    fixtures: {
+      type: 'array',
+      minItems: 1,
+      items: {
+        type: 'object',
+        required: ['id', 'path', 'kind', 'direction', 'capabilities'],
+        properties: {
+          id: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$' },
+          path: nonEmptyString,
+          kind: { enum: CONTRACT_KINDS },
+          direction: { enum: ADAPTER_DIRECTIONS },
+          capabilities: {
+            type: 'array',
+            minItems: 1,
+            uniqueItems: true,
+            items: { enum: CAPABILITY_IDS },
+          },
+          expectedStatus: {
+            enum: [...REPORT_STATUSES, 'incomplete'],
+          },
+        },
+        additionalProperties: true,
+      },
+    },
+  },
+  additionalProperties: true,
+  $comment: 'Path confinement, capability coverage, and kind-specific status rules are runtime checks.',
+})
+
 export class ContractValidationError extends Error {
   constructor(kind, issues, source = 'document') {
     super(`Invalid ${kind} contract ${source}:\n${issues.map((issue) => `- ${issue}`).join('\n')}`)
@@ -541,6 +626,15 @@ function contractPackBody() {
     },
     adapterProtocol: {
       version: ADAPTER_PROTOCOL_VERSION,
+      manifest: {
+        version: ADAPTER_MANIFEST_VERSION,
+        schema: ADAPTER_MANIFEST_JSON_SCHEMA,
+      },
+      conformance: {
+        version: ADAPTER_CONFORMANCE_VERSION,
+        executesAdapterCode: false,
+      },
+      fixtureDirections: [...ADAPTER_DIRECTIONS],
       reportStatuses: [...REPORT_STATUSES],
       officialSources: [...OFFICIAL_REPORT_SOURCES],
       capabilityIds: [...CAPABILITY_IDS],

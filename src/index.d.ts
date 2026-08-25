@@ -1,4 +1,5 @@
 export * from './contract-pack.js'
+export * from './adapter-conformance.js'
 
 export interface ToolFaultEffect {
   type: 'timeout' | 'throw'
@@ -345,7 +346,7 @@ export function buildCompatibilityMatrix(
   options?: { reportFiles?: string[]; generatedAt?: string },
 ): CompatibilityMatrix
 export const COMPATIBILITY_MATRIX_VERSION: 1
-export const PACKAGE_VERSION: '0.6.0-alpha.0'
+export const PACKAGE_VERSION: '0.7.0-alpha.0'
 export function reportEnvironment(declaredHarnessVersion?: string): EvidenceEnvironment
 export function resolveHarnessVersion(
   scenarioVersion?: string,

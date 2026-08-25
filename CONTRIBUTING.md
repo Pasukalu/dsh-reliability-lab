@@ -39,9 +39,7 @@ packages, then must pass real DSH Headless and crash-recovery scenarios on Node 
 publishing with provenance. Configure the GitHub environment named `npm` and the corresponding npm
 trusted publisher before invoking it.
 
-The first publication cannot use a package-level trusted publisher before the package exists. For
-that one bootstrap run only, add a short-lived granular npm token as the `NPM_TOKEN` secret on the
-`npm` environment, run `publish-next`, then delete the secret immediately. Configure the package's
+The package is already bootstrapped. Keep the `npm` environment empty and configure the package's
 trusted publisher for `Pasukalu/dsh-reliability-lab`, workflow `publish-next.yml`, environment
-`npm`, and allowed action `npm publish` before every later release. When `NPM_TOKEN` is absent, npm
-11.5.1 or newer automatically uses the workflow's OIDC identity.
+`npm`, and allowed action `npm publish`. Do not add an `NPM_TOKEN`; npm 11.5.1 or newer uses the
+workflow's OIDC identity and publishes provenance automatically.

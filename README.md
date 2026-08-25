@@ -3,12 +3,13 @@
 Deterministic fault injection, Replay LLM testing, durable-session assertions, and machine-readable
 integration contracts for DeepSeek Harness agents.
 
-> Status: `0.6.0-alpha.0`. Offline tool fixtures, the opt-in Cordis wrapper, official
+> Status: `0.7.0-alpha.0`. Offline tool fixtures, the opt-in Cordis wrapper, official
 > `@deepseek-ai/dsh-llm-replay` sidecars, isolated `dsh --profile headless` orchestration,
 > deliberate process crash/restart, cold interrupted-turn recovery, session JSONL auditing,
 > nested-agent graph validation, privacy-preserving side-effect ledgers, JSON evidence, and JUnit
 > XML, observed cross-version matrices, self-contained HTML evidence timelines, and a fingerprinted
-> Scenario v1 / Report v5 / Matrix v1 contract pack are implemented.
+> Scenario v1 / Report v5 / Matrix v1 contract pack and a code-free adapter conformance kit are
+> implemented.
 
 Source releases are published from
 [GitHub](https://github.com/Pasukalu/dsh-reliability-lab). Prerelease npm builds use the `next`
@@ -18,8 +19,7 @@ distribution tag only after the real-DSH publication workflow passes on Node 22 
 npm install dsh-reliability-lab@next
 ```
 
-Until the first `next` publication is visible in the registry, install from a GitHub release or a
-local checkout. No alpha release is assigned to npm's default `latest` tag.
+The stable npm `latest` tag remains untouched while contracts are prerelease quality.
 
 ## Why this exists
 
@@ -38,6 +38,8 @@ Agent evaluations usually score answer quality. This project tests operational b
 - Can a reviewer inspect durable event ordering without loading a raw session payload into a tool?
 - Can a community adapter discover and validate exact contract versions without copying internal
   validation logic?
+- Can it prove that declared capabilities are covered by confined, valid fixtures without asking CI
+  to execute third-party adapter code?
 
 ## Keyless offline quick start
 
@@ -437,16 +439,64 @@ const { kind, document } = validateContractDocument(candidate, 'auto', 'adapter 
 console.log(kind, document, CONTRACT_PACK.fingerprint.value)
 ```
 
-Contract pack v1 contains Draft 2020-12 JSON Schemas for Scenario v1, Evidence Report v5, and
-Compatibility Matrix v1; adapter protocol version, report statuses, official producer sources,
-capability identifiers, and compatibility policy; and a deterministic SHA-256 fingerprint over the
-canonical pack body. `createContractPack()` returns a detached copy while `CONTRACT_PACK` is deeply
-immutable.
+Contract pack v1 contains Draft 2020-12 JSON Schemas for Scenario v1, Evidence Report v5,
+Compatibility Matrix v1, and Adapter Manifest v1; adapter protocol v2, report statuses, official
+producer sources, capability identifiers, fixture directions, and compatibility policy; and a
+deterministic SHA-256 fingerprint over the canonical pack body. `createContractPack()` returns a
+detached copy while `CONTRACT_PACK` is deeply immutable.
 
 The schemas describe the portable envelope. `validateContractDocument()` additionally applies
 Scenario defaults and cross-field rules, report provenance checks, matrix count/status consistency,
 and automatic kind detection. Use `validate` for YAML Scenario input; `verify` intentionally accepts
 JSON contract documents so adapters and CI exchange an unambiguous representation.
+
+## Adapter conformance kit
+
+An adapter binds itself to the exact contract pack fingerprint, declares stable capability IDs,
+and maps every capability to one or more JSON fixtures. A fixture is either `consumes` or `produces`
+and can be a Scenario, Report, or Matrix document. For Report and Matrix fixtures,
+`expectedStatus` can assert the sample status.
+
+```json
+{
+  "manifestVersion": 1,
+  "protocolVersion": 2,
+  "adapter": { "name": "@example/dsh-rel-adapter", "version": "0.1.0" },
+  "contractPack": {
+    "version": 1,
+    "fingerprint": { "algorithm": "sha256", "value": "<contracts output>" }
+  },
+  "capabilities": ["tool-faults"],
+  "fixtures": [{
+    "id": "tool-timeout-input",
+    "path": "fixtures/tool-timeout.json",
+    "kind": "scenario",
+    "direction": "consumes",
+    "capabilities": ["tool-faults"]
+  }]
+}
+```
+
+Run the included passing example or check another manifest in CI:
+
+```sh
+node src/cli.js conformance examples/adapter/adapter-manifest.json \
+  --output .dsh-rel/adapter-conformance.json
+```
+
+The runner checks manifest semantics, protocol and fingerprint compatibility, capability coverage,
+kind-specific status expectations, a 4 MiB default input bound, and real-path confinement beneath
+the manifest directory. It reads JSON only, never imports the adapter, and never copies fixture
+payloads into the result. A malformed manifest exits `2`; valid manifests with failed checks exit
+`1`; a passing manifest exits `0`.
+
+The API is also exported from `dsh-reliability-lab/adapter-conformance`:
+
+```js
+import { runAdapterConformance } from 'dsh-reliability-lab/adapter-conformance'
+
+const result = await runAdapterConformance(manifest, { source: manifestFile })
+```
 
 ## DSH plugin mode
 
@@ -471,6 +521,7 @@ Wildcard faults require `allowWildcard: true`; report paths cannot escape `repor
 ```text
 dsh-rel contracts [--output <contract-pack.json>]
 dsh-rel verify <document.json> [--kind <auto|scenario|report|matrix>]
+dsh-rel conformance <adapter-manifest.json> [--output <result.json>]
 dsh-rel validate <scenario.yaml>
 dsh-rel run <scenario.yaml> [--output <report.json>] [--junit <report.xml>]
             [--html <report.html>] [--harness-version <version>]
@@ -499,7 +550,8 @@ Exit codes:
 - `0.3`: deliberate process kill/restart and interrupted-turn recovery across two boots — complete
 - `0.4`: nested-agent session graphs and side-effect/idempotency assertions — complete
 - `0.5`: cross-version compatibility matrix and HTML evidence timeline — complete
-- `0.6`: fingerprinted contract pack, runtime contract verification, and adapter protocol — current
+- `0.6`: fingerprinted contract pack, runtime contract verification, and adapter protocol — complete
+- `0.7`: static adapter manifests, capability coverage, and code-free conformance checks — current
 - `1.0`: stable contracts and maintained ecosystem adapters
 
 ## Safety

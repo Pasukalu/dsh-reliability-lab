@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "name": "community adapter tool timeout input",
+  "seed": 42,
+  "faults": [
+    {
+      "id": "first-write-timeout",
+      "target": "tool",
+      "tool": "fs_write",
+      "occurrence": 1,
+      "effect": {
+        "type": "timeout",
+        "durationMs": 1,
+        "message": "simulated write timeout"
+      }
+    }
+  ],
+  "fixture": {
+    "calls": [
+      {
+        "tool": "fs_write",
+        "result": { "text": "completed" }
+      },
+      {
+        "tool": "fs_write",
+        "result": { "text": "completed" }
+      }
+    ]
+  },
+  "assertions": [
+    {
+      "type": "fault.injected",
+      "count": 1
+    },
+    {
+      "type": "tool.callCount",
+      "tool": "fs_write",
+      "equals": 2
+    }
+  ]
+}

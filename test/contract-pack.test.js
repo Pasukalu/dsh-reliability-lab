@@ -27,6 +27,10 @@ test('exports a deterministic, detached, deeply immutable contract pack', () => 
     { scenario: 1, report: 5, matrix: 1 },
   )
   assert.equal(first.contracts.report.schema.$id, 'urn:dsh-reliability-lab:report:v5')
+  assert.equal(first.adapterProtocol.version, 2)
+  assert.equal(first.adapterProtocol.manifest.version, 1)
+  assert.equal(first.adapterProtocol.conformance.executesAdapterCode, false)
+  assert.ok(CAPABILITY_IDS.includes('adapter-conformance'))
   assert.ok(CAPABILITY_IDS.includes('session-jsonl'))
 
   first.producer.version = 'mutated'

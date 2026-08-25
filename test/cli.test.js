@@ -22,6 +22,8 @@ test('runs, renders, and aggregates evidence through the public CLI', async (t) 
   const matrixFile = join(directory, 'matrix.json')
   const matrixHtmlFile = join(directory, 'matrix.html')
   const contractFile = join(directory, 'contracts.json')
+  const adapterManifestFile = join(directory, 'adapter-manifest.json')
+  const conformanceFile = join(directory, 'adapter-conformance.json')
 
   const run = cli([
     'run',
@@ -55,7 +57,31 @@ test('runs, renders, and aggregates evidence through the public CLI', async (t) 
   const contracts = cli(['contracts', '--output', contractFile])
   assert.equal(contracts.status, 0, contracts.stderr)
   assert.match(contracts.stdout, /fingerprint=sha256:[a-f0-9]{64}/)
-  assert.equal(JSON.parse(await readFile(contractFile, 'utf8')).contracts.report.version, 5)
+  const contractPack = JSON.parse(await readFile(contractFile, 'utf8'))
+  assert.equal(contractPack.contracts.report.version, 5)
+
+  await writeFile(adapterManifestFile, `${JSON.stringify({
+    manifestVersion: 1,
+    protocolVersion: contractPack.adapterProtocol.version,
+    adapter: { name: '@example/cli-adapter', version: '0.1.0' },
+    contractPack: {
+      version: contractPack.contractPackVersion,
+      fingerprint: contractPack.fingerprint,
+    },
+    capabilities: ['tool-faults'],
+    fixtures: [{
+      id: 'report',
+      path: 'report.json',
+      kind: 'report',
+      direction: 'consumes',
+      capabilities: ['tool-faults'],
+      expectedStatus: 'passed',
+    }],
+  }, null, 2)}\n`, 'utf8')
+  const conformance = cli(['conformance', adapterManifestFile, '--output', conformanceFile])
+  assert.equal(conformance.status, 0, conformance.stderr)
+  assert.match(conformance.stdout, /PASS @example\/cli-adapter@0\.1\.0 checks=4\/4 fixtures=1\/1/)
+  assert.equal(JSON.parse(await readFile(conformanceFile, 'utf8')).status, 'passed')
 
   const verifyReport = cli(['verify', reportFile, '--kind', 'report'])
   assert.equal(verifyReport.status, 0, verifyReport.stderr)
@@ -80,4 +106,29 @@ test('returns validation exit code 2 for an invalid JSON contract', async (t) =>
   assert.equal(result.status, 2)
   assert.match(result.stderr, /contract error: Invalid report contract/)
   assert.match(result.stderr, /schemaVersion must equal 5/)
+})
+
+test('returns validation exit code 2 for an unsafe adapter manifest', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-rel-cli-adapter-invalid-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const manifestFile = join(directory, 'adapter-manifest.json')
+  await writeFile(manifestFile, `${JSON.stringify({
+    manifestVersion: 1,
+    protocolVersion: 2,
+    adapter: { name: 'unsafe-adapter', version: '0.1.0' },
+    contractPack: { version: 1, fingerprint: { algorithm: 'sha256', value: '0'.repeat(64) } },
+    capabilities: ['assertions'],
+    fixtures: [{
+      id: 'escape',
+      path: '../report.json',
+      kind: 'report',
+      direction: 'consumes',
+      capabilities: ['assertions'],
+    }],
+  })}\n`, 'utf8')
+
+  const result = cli(['conformance', manifestFile])
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /contract error: Invalid adapter manifest contract/)
+  assert.match(result.stderr, /confined relative file path/)
 })

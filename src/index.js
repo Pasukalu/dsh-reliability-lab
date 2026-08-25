@@ -25,13 +25,17 @@ export { buildCompatibilityMatrix, COMPATIBILITY_MATRIX_VERSION } from './compat
 export {
   CONTRACT_PACK_VERSION,
   ADAPTER_PROTOCOL_VERSION,
+  ADAPTER_MANIFEST_VERSION,
+  ADAPTER_CONFORMANCE_VERSION,
   CONTRACT_KINDS,
+  ADAPTER_DIRECTIONS,
   REPORT_STATUSES,
   OFFICIAL_REPORT_SOURCES,
   CAPABILITY_IDS,
   SCENARIO_JSON_SCHEMA,
   REPORT_JSON_SCHEMA,
   MATRIX_JSON_SCHEMA,
+  ADAPTER_MANIFEST_JSON_SCHEMA,
   CONTRACT_PACK,
   createContractPack,
   detectContractKind,
@@ -40,6 +44,11 @@ export {
   validateContractDocument,
   ContractValidationError,
 } from './contract-pack.js'
+export {
+  validateAdapterManifest,
+  runAdapterConformance,
+  AdapterManifestValidationError,
+} from './adapter-conformance.js'
 export { PACKAGE_VERSION, reportEnvironment, resolveHarnessVersion } from './version.js'
 export {
   buildReplayOverride,
