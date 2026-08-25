@@ -20,8 +20,26 @@ permissions:
   id-token: write
 
 jobs:
+  npm-auth:
+    name: Verify npm bootstrap credential
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Verify npm authentication before real-DSH lanes
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          test -n "$NODE_AUTH_TOKEN"
+          npm whoami
+
   real-dsh:
     name: DSH ${{ inputs.harness_version }} / Node ${{ matrix.node }}
+    needs: npm-auth
     strategy:
       fail-fast: false
       matrix:
@@ -96,7 +114,7 @@ jobs:
           if-no-files-found: warn
 
   publish:
-    needs: real-dsh
+    needs: [npm-auth, real-dsh]
     runs-on: ubuntu-latest
     environment: npm
     steps:
@@ -116,13 +134,16 @@ jobs:
         run: |
           package_name="$(node -p "require('./package.json').name")"
           package_version="$(node -p "require('./package.json').version")"
+          release_tag="v${package_version}"
           test "$CONFIRM" = "${package_name}@${package_version}"
           test "$GITHUB_REF_NAME" = main
-          test -n "$(git tag --points-at HEAD --list "v${package_version}")"
           [[ "$package_version" == *-* ]]
+          tag_commit="$(git rev-parse --verify "${release_tag}^{commit}")"
+          git merge-base --is-ancestor "$tag_commit" HEAD
+          git diff --quiet "$release_tag" -- . ':(exclude).github/workflows/publish-next.yml'
       - run: node scripts/check-syntax.mjs
       - run: node --test
       - run: node scripts/build.mjs
-      - run: npm publish --tag next --provenance --access public
+      - run: npm publish --ignore-scripts --tag next --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
