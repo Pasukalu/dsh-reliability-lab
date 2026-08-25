@@ -3,8 +3,11 @@ import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { buildCompatibilityMatrix } from '../src/compatibility.js'
 import {
+  ADAPTER_CONFORMANCE_JSON_SCHEMA,
   CAPABILITY_IDS,
   CONTRACT_PACK,
+  CONTRACT_KINDS,
+  CORE_CONTRACT_KINDS,
   ContractValidationError,
   createContractPack,
   detectContractKind,
@@ -15,6 +18,19 @@ import {
 import { runScenario } from '../src/runner.js'
 import { loadScenarioSync } from '../src/scenario.js'
 import { reportEnvironment } from '../src/version.js'
+import * as publicApi from '../src/index.js'
+
+test('exports adapter evidence contracts and JUnit helpers from the root API', () => {
+  assert.equal(typeof publicApi.validateAdapterConformanceResult, 'function')
+  assert.equal(typeof publicApi.validateAdapterManifest, 'function')
+  assert.equal(typeof publicApi.runAdapterConformance, 'function')
+  assert.equal(typeof publicApi.adapterConformanceToJUnit, 'function')
+  assert.equal(typeof publicApi.writeAdapterConformanceJUnit, 'function')
+  assert.equal(
+    publicApi.ADAPTER_CONFORMANCE_JSON_SCHEMA.$id,
+    'urn:dsh-reliability-lab:adapter-conformance:v1',
+  )
+})
 
 test('exports a deterministic, detached, deeply immutable contract pack', () => {
   const first = createContractPack()
@@ -29,7 +45,20 @@ test('exports a deterministic, detached, deeply immutable contract pack', () => 
   assert.equal(first.contracts.report.schema.$id, 'urn:dsh-reliability-lab:report:v5')
   assert.equal(first.adapterProtocol.version, 2)
   assert.equal(first.adapterProtocol.manifest.version, 1)
+  assert.equal(
+    first.adapterProtocol.conformance.schema.$id,
+    'urn:dsh-reliability-lab:adapter-conformance:v1',
+  )
   assert.equal(first.adapterProtocol.conformance.executesAdapterCode, false)
+  assert.equal(ADAPTER_CONFORMANCE_JSON_SCHEMA.$id, first.adapterProtocol.conformance.schema.$id)
+  assert.deepEqual(CORE_CONTRACT_KINDS, ['scenario', 'report', 'matrix'])
+  assert.deepEqual(CONTRACT_KINDS, [
+    'scenario',
+    'report',
+    'matrix',
+    'adapter-manifest',
+    'adapter-conformance',
+  ])
   assert.ok(CAPABILITY_IDS.includes('adapter-conformance'))
   assert.ok(CAPABILITY_IDS.includes('session-jsonl'))
 
@@ -38,6 +67,7 @@ test('exports a deterministic, detached, deeply immutable contract pack', () => 
   assert.notEqual(second.producer.version, 'mutated')
   assert.notEqual(CONTRACT_PACK.contracts.scenario.schema.title, 'mutated')
   assert.equal(Object.isFrozen(CONTRACT_PACK.contracts.report.schema.properties), true)
+  assert.equal(Object.isFrozen(CONTRACT_PACK.adapterProtocol.conformance.schema.properties), true)
 })
 
 test('detects and validates real Scenario v1, Report v5, and Matrix v1 documents', async () => {

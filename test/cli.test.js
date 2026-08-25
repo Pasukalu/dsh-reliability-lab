@@ -24,6 +24,7 @@ test('runs, renders, and aggregates evidence through the public CLI', async (t) 
   const contractFile = join(directory, 'contracts.json')
   const adapterManifestFile = join(directory, 'adapter-manifest.json')
   const conformanceFile = join(directory, 'adapter-conformance.json')
+  const conformanceJunitFile = join(directory, 'adapter-conformance.xml')
 
   const run = cli([
     'run',
@@ -78,10 +79,24 @@ test('runs, renders, and aggregates evidence through the public CLI', async (t) 
       expectedStatus: 'passed',
     }],
   }, null, 2)}\n`, 'utf8')
-  const conformance = cli(['conformance', adapterManifestFile, '--output', conformanceFile])
+  const conformance = cli([
+    'conformance', adapterManifestFile,
+    '--output', conformanceFile,
+    '--junit', conformanceJunitFile,
+  ])
   assert.equal(conformance.status, 0, conformance.stderr)
   assert.match(conformance.stdout, /PASS @example\/cli-adapter@0\.1\.0 checks=4\/4 fixtures=1\/1/)
+  assert.match(conformance.stdout, /junit=.*adapter-conformance\.xml/)
   assert.equal(JSON.parse(await readFile(conformanceFile, 'utf8')).status, 'passed')
+  assert.match(await readFile(conformanceJunitFile, 'utf8'), /tests="4" failures="0"/)
+
+  const verifyManifest = cli(['verify', adapterManifestFile])
+  assert.equal(verifyManifest.status, 0, verifyManifest.stderr)
+  assert.match(verifyManifest.stdout, /valid adapter-manifest contract: manifestVersion=1/)
+
+  const verifyConformance = cli(['verify', conformanceFile])
+  assert.equal(verifyConformance.status, 0, verifyConformance.stderr)
+  assert.match(verifyConformance.stdout, /valid adapter-conformance contract: conformanceVersion=1/)
 
   const verifyReport = cli(['verify', reportFile, '--kind', 'report'])
   assert.equal(verifyReport.status, 0, verifyReport.stderr)
@@ -129,6 +144,6 @@ test('returns validation exit code 2 for an unsafe adapter manifest', async (t) 
 
   const result = cli(['conformance', manifestFile])
   assert.equal(result.status, 2)
-  assert.match(result.stderr, /contract error: Invalid adapter manifest contract/)
+  assert.match(result.stderr, /contract error: Invalid adapter-manifest contract/)
   assert.match(result.stderr, /confined relative file path/)
 })

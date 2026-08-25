@@ -23,7 +23,8 @@ infrastructure, not as a production enhancement.
   resource isolation around externally supplied artifacts.
 - Adapter conformance reads JSON fixtures only and never imports adapter code. Fixture paths must
   remain beneath the real manifest directory, including after symlink resolution, and each input is
-  bounded to 4 MiB by default. Results retain paths and validation issues but not fixture payloads.
+  bounded to 4 MiB by default. JSON and JUnit conformance results retain adapter identity, manifest
+  and fixture paths, validation issues, and contract fingerprints, but not fixture payloads.
 - Side-effect ledgers never copy raw tool arguments or selected key values. They retain tool names,
   call IDs, result state, local paths, and SHA-256 key hashes. Low-entropy identifiers remain
   susceptible to dictionary guessing; hashing is data minimization, not anonymization.

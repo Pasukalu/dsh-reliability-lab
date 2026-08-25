@@ -440,15 +440,16 @@ console.log(kind, document, CONTRACT_PACK.fingerprint.value)
 ```
 
 Contract pack v1 contains Draft 2020-12 JSON Schemas for Scenario v1, Evidence Report v5,
-Compatibility Matrix v1, and Adapter Manifest v1; adapter protocol v2, report statuses, official
-producer sources, capability identifiers, fixture directions, and compatibility policy; and a
-deterministic SHA-256 fingerprint over the canonical pack body. `createContractPack()` returns a
-detached copy while `CONTRACT_PACK` is deeply immutable.
+Compatibility Matrix v1, Adapter Manifest v1, and Adapter Conformance Result v1; adapter protocol
+v2, report statuses, official producer sources, capability identifiers, fixture directions, and
+compatibility policy; and a deterministic SHA-256 fingerprint over the canonical pack body.
+`createContractPack()` returns a detached copy while `CONTRACT_PACK` is deeply immutable.
 
 The schemas describe the portable envelope. `validateContractDocument()` additionally applies
 Scenario defaults and cross-field rules, report provenance checks, matrix count/status consistency,
-and automatic kind detection. Use `validate` for YAML Scenario input; `verify` intentionally accepts
-JSON contract documents so adapters and CI exchange an unambiguous representation.
+adapter capability coverage, conformance summary/check/evidence consistency, and automatic kind
+detection. Use `validate` for YAML Scenario input; `verify` intentionally accepts JSON contract
+documents so adapters and CI exchange an unambiguous representation.
 
 ## Adapter conformance kit
 
@@ -481,21 +482,34 @@ Run the included passing example or check another manifest in CI:
 
 ```sh
 node src/cli.js conformance examples/adapter/adapter-manifest.json \
-  --output .dsh-rel/adapter-conformance.json
+  --output .dsh-rel/adapter-conformance.json \
+  --junit .dsh-rel/adapter-conformance.xml
+node src/cli.js verify .dsh-rel/adapter-conformance.json
 ```
 
 The runner checks manifest semantics, protocol and fingerprint compatibility, capability coverage,
-kind-specific status expectations, a 4 MiB default input bound, and real-path confinement beneath
-the manifest directory. It reads JSON only, never imports the adapter, and never copies fixture
-payloads into the result. A malformed manifest exits `2`; valid manifests with failed checks exit
-`1`; a passing manifest exits `0`.
+kind-specific status expectations, a 4 MiB default input bound, and portable slash-separated path
+confinement beneath the manifest directory. It reads JSON only, never imports the adapter, and never
+copies fixture payloads into the result. Result v1 is itself verifiable: the validator recomputes
+summary counts,
+requires every fixture check to agree with its evidence row, checks capability coverage, and derives
+the required overall status. JUnit contains only checks, evidence metadata, paths, and issues—not
+fixture payloads. A malformed manifest exits `2`; valid manifests with failed checks exit `1`; a
+passing manifest exits `0`.
+
+This proves internal consistency for the declared static fixtures. It is not a cryptographic
+attestation and does not claim that third-party adapter code was executed.
 
 The API is also exported from `dsh-reliability-lab/adapter-conformance`:
 
 ```js
-import { runAdapterConformance } from 'dsh-reliability-lab/adapter-conformance'
+import {
+  runAdapterConformance,
+  validateAdapterConformanceResult,
+} from 'dsh-reliability-lab/adapter-conformance'
 
 const result = await runAdapterConformance(manifest, { source: manifestFile })
+validateAdapterConformanceResult(result, 'adapter-conformance.json')
 ```
 
 ## DSH plugin mode
@@ -520,8 +534,9 @@ Wildcard faults require `allowWildcard: true`; report paths cannot escape `repor
 
 ```text
 dsh-rel contracts [--output <contract-pack.json>]
-dsh-rel verify <document.json> [--kind <auto|scenario|report|matrix>]
-dsh-rel conformance <adapter-manifest.json> [--output <result.json>]
+dsh-rel verify <document.json>
+               [--kind <auto|scenario|report|matrix|adapter-manifest|adapter-conformance>]
+dsh-rel conformance <adapter-manifest.json> [--output <result.json>] [--junit <result.xml>]
 dsh-rel validate <scenario.yaml>
 dsh-rel run <scenario.yaml> [--output <report.json>] [--junit <report.xml>]
             [--html <report.html>] [--harness-version <version>]
@@ -539,7 +554,7 @@ Exit codes:
 | Code | Meaning |
 | ---: | --- |
 | 0 | Scenario passed or validation succeeded |
-| 1 | Assertions or matrix evidence failed; with `--require-complete`, matrix coverage is incomplete |
+| 1 | Assertions, matrix evidence, or adapter conformance checks failed; with `--require-complete`, matrix coverage is incomplete |
 | 2 | Scenario or machine-readable contract validation error |
 | 3 | CLI, process-launch, or runtime infrastructure error |
 
@@ -551,7 +566,7 @@ Exit codes:
 - `0.4`: nested-agent session graphs and side-effect/idempotency assertions — complete
 - `0.5`: cross-version compatibility matrix and HTML evidence timeline — complete
 - `0.6`: fingerprinted contract pack, runtime contract verification, and adapter protocol — complete
-- `0.7`: static adapter manifests, capability coverage, and code-free conformance checks — current
+- `0.7`: static adapter manifests and portable, verifiable, code-free conformance evidence — current
 - `1.0`: stable contracts and maintained ecosystem adapters
 
 ## Safety

@@ -1,5 +1,7 @@
+import type { AdapterConformanceResultV1 } from './contract-pack.js'
+
 export * from './contract-pack.js'
-export * from './adapter-conformance.js'
+export { runAdapterConformance } from './adapter-conformance.js'
 
 export interface ToolFaultEffect {
   type: 'timeout' | 'throw'
@@ -338,6 +340,11 @@ export interface RecoveryProbeConfig {
 export function writeJsonReport(file: string, report: unknown): Promise<string>
 export function reportToJUnit(report: Record<string, unknown>): string
 export function writeJUnitReport(file: string, report: Record<string, unknown>): Promise<string>
+export function adapterConformanceToJUnit(result: AdapterConformanceResultV1): string
+export function writeAdapterConformanceJUnit(
+  file: string,
+  result: AdapterConformanceResultV1,
+): Promise<string>
 export function reportToHtml(report: Record<string, unknown>, options?: HtmlReportOptions): string
 export function compatibilityMatrixToHtml(matrix: CompatibilityMatrix, options?: HtmlReportOptions): string
 export function writeHtmlReport(file: string, html: string): Promise<string>

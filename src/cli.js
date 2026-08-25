@@ -5,7 +5,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { loadScenario } from './scenario.js'
 import { runScenario } from './runner.js'
-import { writeJsonReport, writeJUnitReport } from './report.js'
+import { writeAdapterConformanceJUnit, writeJsonReport, writeJUnitReport } from './report.js'
 import { ScenarioValidationError } from './contracts.js'
 import { materializeReplayOverride, replayFaultCount } from './replay.js'
 import { inspectSessionFile } from './session-log.js'
@@ -29,8 +29,10 @@ function help() {
 
 Usage:
   dsh-rel contracts [--output <contract-pack.json>]
-  dsh-rel verify <document.json> [--kind <auto|scenario|report|matrix>]
+  dsh-rel verify <document.json>
+                 [--kind <auto|scenario|report|matrix|adapter-manifest|adapter-conformance>]
   dsh-rel conformance <adapter-manifest.json> [--output <result.json>]
+                      [--junit <result.xml>]
   dsh-rel validate <scenario.yaml>
   dsh-rel run <scenario.yaml> [--output <report.json>] [--junit <report.xml>]
               [--html <report.html>] [--harness-version <version>]
@@ -44,7 +46,7 @@ Usage:
 
 Commands:
   contracts  Export versioned JSON Schemas, adapter capabilities, and a stable fingerprint.
-  verify     Detect and validate a Scenario v1, Report v5, or Matrix v1 JSON document.
+  verify     Detect and validate a core contract, adapter manifest, or conformance result JSON.
   conformance
              Check an adapter manifest and confined JSON fixtures without executing adapter code.
   validate   Parse and validate a Scenario v1 document.
@@ -158,11 +160,13 @@ export async function main(argv = process.argv.slice(2)) {
     const documentFile = resolve(file)
     const document = await readJson(documentFile, 'JSON contract document')
     const result = validateContractDocument(document, option(argv, '--kind') ?? 'auto', documentFile)
-    const discriminator = result.kind === 'scenario'
-      ? `version=${result.document.version}`
-      : result.kind === 'report'
-        ? `schemaVersion=${result.document.schemaVersion}`
-        : `matrixVersion=${result.document.matrixVersion}`
+    const discriminator = {
+      scenario: `version=${result.document.version}`,
+      report: `schemaVersion=${result.document.schemaVersion}`,
+      matrix: `matrixVersion=${result.document.matrixVersion}`,
+      'adapter-manifest': `manifestVersion=${result.document.manifestVersion}`,
+      'adapter-conformance': `conformanceVersion=${result.document.conformanceVersion}`,
+    }[result.kind]
     console.log(`valid ${result.kind} contract: ${discriminator}`)
     return 0
   }
@@ -188,6 +192,8 @@ export async function main(argv = process.argv.slice(2)) {
       `${slug(result.adapter.name)}-${Date.now()}.json`,
     )
     const output = await writeJsonReport(outputFile, result)
+    const junitFile = option(argv, '--junit')
+    const junit = junitFile ? await writeAdapterConformanceJUnit(junitFile, result) : undefined
     console.log(
       `${result.status === 'passed' ? 'PASS' : 'FAIL'} ` +
       `${result.adapter.name}@${result.adapter.version} ` +
@@ -195,6 +201,7 @@ export async function main(argv = process.argv.slice(2)) {
       `fixtures=${result.summary.passedFixtures}/${result.summary.fixtures}`,
     )
     console.log(`conformance=${output}`)
+    if (junit) console.log(`junit=${junit}`)
     return result.status === 'passed' ? 0 : 1
   }
 

@@ -19,7 +19,13 @@ export {
   recoverPersistedSessions,
 } from './recovery-probe.js'
 export { evaluateAssertions } from './assertions.js'
-export { writeJsonReport, writeJUnitReport, reportToJUnit } from './report.js'
+export {
+  writeJsonReport,
+  writeJUnitReport,
+  reportToJUnit,
+  writeAdapterConformanceJUnit,
+  adapterConformanceToJUnit,
+} from './report.js'
 export { reportToHtml, compatibilityMatrixToHtml, writeHtmlReport } from './html-report.js'
 export { buildCompatibilityMatrix, COMPATIBILITY_MATRIX_VERSION } from './compatibility.js'
 export {
@@ -27,6 +33,7 @@ export {
   ADAPTER_PROTOCOL_VERSION,
   ADAPTER_MANIFEST_VERSION,
   ADAPTER_CONFORMANCE_VERSION,
+  CORE_CONTRACT_KINDS,
   CONTRACT_KINDS,
   ADAPTER_DIRECTIONS,
   REPORT_STATUSES,
@@ -36,19 +43,19 @@ export {
   REPORT_JSON_SCHEMA,
   MATRIX_JSON_SCHEMA,
   ADAPTER_MANIFEST_JSON_SCHEMA,
+  ADAPTER_CONFORMANCE_JSON_SCHEMA,
   CONTRACT_PACK,
   createContractPack,
   detectContractKind,
   validateReportContract,
   validateMatrixContract,
+  validateAdapterManifest,
+  validateAdapterConformanceResult,
   validateContractDocument,
   ContractValidationError,
-} from './contract-pack.js'
-export {
-  validateAdapterManifest,
-  runAdapterConformance,
   AdapterManifestValidationError,
-} from './adapter-conformance.js'
+} from './contract-pack.js'
+export { runAdapterConformance } from './adapter-conformance.js'
 export { PACKAGE_VERSION, reportEnvironment, resolveHarnessVersion } from './version.js'
 export {
   buildReplayOverride,

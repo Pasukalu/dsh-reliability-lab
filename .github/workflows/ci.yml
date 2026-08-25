@@ -24,7 +24,8 @@ jobs:
       - run: node src/cli.js validate scenarios/headless-llm-retry.yaml
       - run: node src/cli.js validate scenarios/crash-recovery.yaml
       - run: node src/cli.js validate scenarios/session-graph-idempotency.yaml
-      - run: node src/cli.js conformance examples/adapter/adapter-manifest.json --output .dsh-rel/adapter-conformance.json
+      - run: node src/cli.js conformance examples/adapter/adapter-manifest.json --output .dsh-rel/adapter-conformance.json --junit .dsh-rel/adapter-conformance.xml
+      - run: node src/cli.js verify .dsh-rel/adapter-conformance.json
       - run: node src/cli.js replay-override scenarios/headless-llm-retry.yaml --output .dsh-rel/replay.override.json
       - run: node src/cli.js run scenarios/tool-timeout.yaml --output .dsh-rel/tool-timeout.json --junit .dsh-rel/tool-timeout.xml --html .dsh-rel/tool-timeout.html
       - run: node src/cli.js run scenarios/session-graph-idempotency.yaml --output .dsh-rel/session-audit.json --junit .dsh-rel/session-audit.xml --html .dsh-rel/session-audit.html

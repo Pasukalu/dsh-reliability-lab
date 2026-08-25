@@ -2,6 +2,8 @@ export {
   writeJsonReport,
   reportToJUnit,
   writeJUnitReport,
+  adapterConformanceToJUnit,
+  writeAdapterConformanceJUnit,
   reportToHtml,
   compatibilityMatrixToHtml,
   writeHtmlReport,

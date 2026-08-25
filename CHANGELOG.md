@@ -11,6 +11,9 @@ Versioning; prereleases may still change Scenario and report contracts.
   JSON fixtures.
 - Bound fixture input size, reject path and symlink escapes, omit fixture payloads from results, and
   distinguish malformed manifests from failed conformance checks.
+- Add Adapter Conformance Result v1 Schema and strict summary, status, check/evidence, and capability
+  consistency validation through the generic `verify` command and API.
+- Emit payload-free adapter conformance JUnit with `conformance --junit` for standard CI ingestion.
 - Ship a passing adapter example and run it across every Node/OS CI lane.
 
 ## 0.6.0-alpha.0 — 2026-08-25

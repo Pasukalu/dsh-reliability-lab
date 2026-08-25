@@ -6,13 +6,18 @@ import { dirname, join, resolve } from 'node:path'
 import {
   AdapterManifestValidationError,
   runAdapterConformance,
+  validateAdapterConformanceResult,
   validateAdapterManifest,
 } from '../src/adapter-conformance.js'
 import {
   ADAPTER_PROTOCOL_VERSION,
   CONTRACT_PACK,
   CONTRACT_PACK_VERSION,
+  ContractValidationError,
+  detectContractKind,
+  validateContractDocument,
 } from '../src/contract-pack.js'
+import { adapterConformanceToJUnit } from '../src/report.js'
 import { runScenario } from '../src/runner.js'
 import { loadScenarioSync } from '../src/scenario.js'
 
@@ -58,6 +63,8 @@ test('validates a static adapter manifest and its confined contract fixtures', a
   const validated = validateAdapterManifest(input, manifestFile)
   validated.adapter.name = 'mutated'
   assert.equal(input.adapter.name, '@example/reliability-adapter')
+  assert.equal(detectContractKind(input), 'adapter-manifest')
+  assert.equal(validateContractDocument(input).kind, 'adapter-manifest')
 
   const result = await runAdapterConformance(input, {
     source: manifestFile,
@@ -77,7 +84,73 @@ test('validates a static adapter manifest and its confined contract fixtures', a
   assert.equal(result.contractPack.runner.fingerprint.value, CONTRACT_PACK.fingerprint.value)
   assert.equal(result.evidence[0].path, 'fixtures/report.json')
   assert.equal(Object.hasOwn(result.evidence[0], 'document'), false)
+  assert.equal(detectContractKind(result), 'adapter-conformance')
+  assert.equal(validateContractDocument(result).kind, 'adapter-conformance')
+  assert.deepEqual(validateAdapterConformanceResult(result), result)
   assert.equal(CONTRACT_PACK.adapterProtocol.conformance.executesAdapterCode, false)
+})
+
+test('rejects tampered conformance evidence with actionable cross-field issues', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-rel-conformance-tamper-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  await writeReportFixture(directory)
+  const result = await runAdapterConformance(manifest(), {
+    source: join(directory, 'adapter-manifest.json'),
+    generatedAt: '2026-08-25T00:00:00.000Z',
+  })
+  const cases = [
+    {
+      mutate: (candidate) => { candidate.summary.checks += 1 },
+      issue: 'summary.checks must equal 4',
+    },
+    {
+      mutate: (candidate) => { candidate.status = 'failed' },
+      issue: 'status must equal "passed" for its checks',
+    },
+    {
+      mutate: (candidate) => { candidate.generatedAt = '2026' },
+      issue: 'generatedAt must be an ISO date-time',
+    },
+    {
+      mutate: (candidate) => { candidate.summary.extension = 'not-a-count' },
+      issue: 'summary.extension must be a non-negative integer',
+    },
+    {
+      mutate: (candidate) => {
+        candidate.checks = candidate.checks.filter((item) => item.id !== 'fixture.offline-report')
+      },
+      issue: 'checks must contain "fixture.offline-report"',
+    },
+    {
+      mutate: (candidate) => { candidate.evidence[0].issues.push('injected issue') },
+      issue: 'evidence[0].issues must be empty when status is "passed"',
+    },
+    {
+      mutate: (candidate) => { candidate.evidence[0].path = '..\\outside.json' },
+      issue: 'evidence[0].path must be a confined relative file path',
+    },
+    {
+      mutate: (candidate) => { candidate.protocol.declaredVersion += 1 },
+      issue: 'check "protocol.version" status must equal "failed" for its binding',
+    },
+    {
+      mutate: (candidate) => {
+        candidate.checks.push({ id: 'fixture.ghost', status: 'passed', message: 'orphan check' })
+        candidate.summary.checks += 1
+        candidate.summary.passedChecks += 1
+      },
+      issue: 'evidence must contain an item for check "fixture.ghost"',
+    },
+  ]
+
+  for (const item of cases) {
+    const candidate = structuredClone(result)
+    item.mutate(candidate)
+    assert.throws(
+      () => validateAdapterConformanceResult(candidate, 'tampered.json'),
+      (error) => error instanceof ContractValidationError && error.issues.includes(item.issue),
+    )
+  }
 })
 
 test('reports protocol, fingerprint, and expected-status mismatches as conformance failures', async (t) => {
@@ -108,6 +181,13 @@ test('reports protocol, fingerprint, and expected-status mismatches as conforman
   assert.equal(result.checks.find((item) => item.id === 'protocol.version').status, 'failed')
   assert.equal(result.checks.find((item) => item.id === 'contract-pack.fingerprint').status, 'failed')
   assert.match(result.evidence[0].issues[0], /expected status "failed", received "passed"/)
+  const firstFailure = result.checks.find((item) => item.status === 'failed')
+  firstFailure.message = 'declared <value> & "runner" mismatch'
+  const xml = adapterConformanceToJUnit(validateAdapterConformanceResult(result))
+  assert.match(xml, /tests="4" failures="3"/)
+  assert.match(xml, /declared &lt;value&gt; &amp; &quot;runner&quot; mismatch/)
+  assert.match(xml, /name="contractPackRunnerFingerprint" value="[a-f0-9]{64}"/)
+  assert.doesNotMatch(xml, /declared <value>/)
 })
 
 test('rejects unsafe, ambiguous, and capability-incomplete manifests before reading files', () => {
@@ -131,6 +211,17 @@ test('rejects unsafe, ambiguous, and capability-incomplete manifests before read
     () => validateAdapterManifest(manifest({ capabilities: ['assertions', 'assertions'] })),
     (error) => error instanceof AdapterManifestValidationError &&
       error.issues.some((issue) => issue.includes('duplicates "assertions"')),
+  )
+
+  assert.throws(
+    () => validateAdapterManifest(manifest({
+      fixtures: [{
+        ...manifest().fixtures[0],
+        path: 'fixtures\\report.json',
+      }],
+    })),
+    (error) => error instanceof AdapterManifestValidationError &&
+      error.issues.some((issue) => issue.includes('confined relative file path')),
   )
 
   assert.throws(

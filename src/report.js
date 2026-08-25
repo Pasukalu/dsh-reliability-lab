@@ -115,3 +115,58 @@ export function reportToJUnit(report) {
 export async function writeJUnitReport(file, report) {
   return writeAtomic(file, reportToJUnit(report))
 }
+
+/** Render payload-free adapter conformance checks as dependency-free JUnit XML. */
+export function adapterConformanceToJUnit(result) {
+  const checks = Array.isArray(result.checks) ? result.checks : []
+  const evidence = Array.isArray(result.evidence) ? result.evidence : []
+  const evidenceById = new Map(evidence.map((item) => [item.id, item]))
+  const classname = 'dsh-reliability-lab.adapter-conformance'
+  const durationSeconds = '0.000000'
+  const cases = checks.map((item) => {
+    const fixtureId = typeof item.id === 'string' && item.id.startsWith('fixture.')
+      ? item.id.slice('fixture.'.length)
+      : undefined
+    const matchingEvidence = fixtureId === undefined ? undefined : evidenceById.get(fixtureId)
+    return testcase(
+      item.id,
+      classname,
+      durationSeconds,
+      item.status === 'passed'
+        ? undefined
+        : {
+            message: item.message,
+            detail: JSON.stringify({
+              check: item,
+              ...(matchingEvidence === undefined ? {} : { evidence: matchingEvidence }),
+            }, null, 2),
+          },
+    )
+  })
+  const failures = checks.filter((item) => item.status === 'failed').length
+  const properties = {
+    conformanceVersion: result.conformanceVersion ?? '',
+    source: result.source ?? '',
+    manifestSource: result.manifestSource ?? '',
+    protocolDeclaredVersion: result.protocol?.declaredVersion ?? '',
+    protocolRunnerVersion: result.protocol?.runnerVersion ?? '',
+    contractPackDeclaredVersion: result.contractPack?.declared?.version ?? '',
+    contractPackDeclaredFingerprint: result.contractPack?.declared?.fingerprint?.value ?? '',
+    contractPackRunnerVersion: result.contractPack?.runner?.version ?? '',
+    contractPackRunnerFingerprint: result.contractPack?.runner?.fingerprint?.value ?? '',
+  }
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<testsuite name="${escapeXml(`${result.adapter?.name ?? 'adapter'}@${result.adapter?.version ?? 'unknown'}`)}" tests="${cases.length}" failures="${failures}" errors="0" time="${durationSeconds}" timestamp="${escapeXml(result.generatedAt ?? new Date(0).toISOString())}">`,
+    `  <properties>${Object.entries(properties).map(([name, value]) => `<property name="${escapeXml(name)}" value="${escapeXml(value)}"/>`).join('')}</properties>`,
+    ...cases,
+    `  <system-out>${escapeXml(JSON.stringify(result.summary ?? {}))}</system-out>`,
+    '  <system-err></system-err>',
+    '</testsuite>',
+    '',
+  ].join('\n')
+}
+
+export async function writeAdapterConformanceJUnit(file, result) {
+  return writeAtomic(file, adapterConformanceToJUnit(result))
+}
