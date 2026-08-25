@@ -75,3 +75,30 @@ test('rejects duplicate LLM call slots and unsafe hang marker paths', () => {
     },
   )
 })
+
+test('normalizes crash-recovery bounds and selects the first hang fault', () => {
+  const scenario = parseScenario(JSON.stringify({
+    version: 1,
+    name: 'cold recovery',
+    faults: [{ id: 'hang-one', target: 'llm', effect: { type: 'hang' } }],
+    runtime: { mode: 'crash-recovery', task: 'crash now' },
+    replay: { fixture: './session.jsonl' },
+  }))
+
+  assert.equal(scenario.runtime.crashFaultId, 'hang-one')
+  assert.equal(scenario.runtime.crashDelayMs, 250)
+  assert.equal(scenario.runtime.recoveryTimeoutMs, 30000)
+})
+
+test('rejects crash-recovery without a selected hang fault', () => {
+  assert.throws(
+    () => parseScenario(JSON.stringify({
+      version: 1,
+      name: 'wrong crash fault',
+      faults: [{ id: 'throw-one', target: 'llm', effect: { type: 'throw' } }],
+      runtime: { mode: 'crash-recovery', task: 'crash now', crashFaultId: 'throw-one' },
+      replay: { fixture: './session.jsonl' },
+    })),
+    (error) => error instanceof ScenarioValidationError && /requires at least one LLM hang fault/.test(error.message),
+  )
+})

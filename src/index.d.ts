@@ -38,8 +38,7 @@ export interface FixtureCall {
   throwMessage?: string
 }
 
-export interface HeadlessRuntime {
-  mode: 'headless'
+export interface HostedRuntimeBase {
   task: string
   command: string
   commandArgs: string[]
@@ -52,6 +51,17 @@ export interface HeadlessRuntime {
   homeTemplate?: string
   workspaceTemplate?: string
   env: Record<string, string>
+}
+
+export interface HeadlessRuntime extends HostedRuntimeBase {
+  mode: 'headless'
+}
+
+export interface CrashRecoveryRuntime extends HostedRuntimeBase {
+  mode: 'crash-recovery'
+  crashFaultId: string
+  crashDelayMs: number
+  recoveryTimeoutMs: number
 }
 
 export interface ReplayConfig {
@@ -68,7 +78,7 @@ export interface ScenarioV1 {
   seed: number
   faults: Array<ToolFault | LlmFault>
   fixture?: { calls: FixtureCall[] }
-  runtime?: HeadlessRuntime
+  runtime?: HeadlessRuntime | CrashRecoveryRuntime
   replay?: ReplayConfig
   assertions: Array<Record<string, unknown> & { type: string }>
 }
@@ -100,6 +110,8 @@ export interface ProcessResult {
   signal: string | null
   timedOut: boolean
   outputLimitExceeded: boolean
+  terminationReason: 'timeout' | 'output-limit' | 'ready-file' | null
+  readyObserved: boolean
   stdout: string
   stderr: string
   capturedBytes: number
@@ -121,6 +133,10 @@ export function runHeadlessScenario(
   scenario: unknown,
   options?: { source?: string; runRoot?: string },
 ): Promise<Record<string, unknown>>
+export function runCrashRecoveryScenario(
+  scenario: unknown,
+  options?: { source?: string; runRoot?: string },
+): Promise<Record<string, unknown>>
 export function runBoundedProcess(
   command: string,
   args: string[],
@@ -130,9 +146,25 @@ export function runBoundedProcess(
     timeoutMs: number
     killGraceMs: number
     maxOutputBytes: number
+    readyFile?: string
+    readyKillDelayMs?: number
+    readyPollMs?: number
   },
 ): Promise<ProcessResult>
 export function buildHeadlessPatch(options: Record<string, unknown>): string
+export function buildRecoveryPatch(options: { sessionRoot: string; recoveryReport: string }): string
+export const recoveryProbeName: 'dsh-rel-recovery-probe'
+export const recoveryProbeInject: readonly ['sessionPersistence']
+export function applyRecoveryProbe(ctx: { get(name: string): any }, config?: RecoveryProbeConfig): void
+export function recoverPersistedSessions(
+  ctx: { get(name: string): any },
+  config?: RecoveryProbeConfig,
+): Promise<Record<string, unknown>>
+export interface RecoveryProbeConfig {
+  reportPath: string
+  reportRoot?: string
+  requireSessions?: boolean
+}
 export function writeJsonReport(file: string, report: unknown): Promise<string>
 export function reportToJUnit(report: Record<string, unknown>): string
 export function writeJUnitReport(file: string, report: Record<string, unknown>): Promise<string>
@@ -184,4 +216,4 @@ export class FaultController {
 export function createFaultController(scenario: ScenarioV1): FaultController
 export const faultCodes: Readonly<{ timeout: string; throw: string }>
 export const SCENARIO_VERSION: 1
-export const REPORT_VERSION: 2
+export const REPORT_VERSION: 3

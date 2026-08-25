@@ -1,6 +1,6 @@
 {
   "name": "dsh-reliability-lab",
-  "version": "0.2.0-alpha.0",
+  "version": "0.3.0-alpha.0",
   "description": "Deterministic fault injection and recovery testing for DeepSeek Harness agents.",
   "type": "module",
   "main": "./lib/index.js",
@@ -25,6 +25,10 @@
     "./report": {
       "types": "./lib/report.d.ts",
       "import": "./lib/report.js"
+    },
+    "./recovery-probe": {
+      "types": "./lib/recovery-probe.d.ts",
+      "import": "./lib/recovery-probe.js"
     }
   },
   "bin": {

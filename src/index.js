@@ -3,7 +3,20 @@ export { createFaultController, FaultController, InjectedFaultError, faultCodes 
 export { parseScenario, loadScenario, loadScenarioSync } from './scenario.js'
 export { validateScenario, ScenarioValidationError, SCENARIO_VERSION, REPORT_VERSION } from './contracts.js'
 export { runScenario } from './runner.js'
-export { runHeadlessScenario, runBoundedProcess, buildHeadlessPatch, ProcessLaunchError } from './headless-runner.js'
+export {
+  runHeadlessScenario,
+  runCrashRecoveryScenario,
+  runBoundedProcess,
+  buildHeadlessPatch,
+  buildRecoveryPatch,
+  ProcessLaunchError,
+} from './headless-runner.js'
+export {
+  apply as applyRecoveryProbe,
+  inject as recoveryProbeInject,
+  name as recoveryProbeName,
+  recoverPersistedSessions,
+} from './recovery-probe.js'
 export { evaluateAssertions } from './assertions.js'
 export { writeJsonReport, writeJUnitReport, reportToJUnit } from './report.js'
 export {

@@ -1,7 +1,7 @@
 import { REPORT_VERSION, validateScenario } from './contracts.js'
 import { evaluateAssertions } from './assertions.js'
 import { createFaultController, faultCodes } from './fault-controller.js'
-import { runHeadlessScenario } from './headless-runner.js'
+import { runCrashRecoveryScenario, runHeadlessScenario } from './headless-runner.js'
 
 function textResult(text, isError = false, code) {
   const result = {
@@ -37,6 +37,9 @@ export async function runScenario(input, options = {}) {
   const scenario = validateScenario(input, options.source ?? 'scenario')
   if (scenario.runtime?.mode === 'headless') {
     return runHeadlessScenario(scenario, options)
+  }
+  if (scenario.runtime?.mode === 'crash-recovery') {
+    return runCrashRecoveryScenario(scenario, options)
   }
   if (!scenario.fixture || !Array.isArray(scenario.fixture.calls)) {
     throw new Error('offline run requires fixture.calls; DSH-hosted runs use the plugin directly')

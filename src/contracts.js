@@ -1,5 +1,5 @@
 export const SCENARIO_VERSION = 1
-export const REPORT_VERSION = 2
+export const REPORT_VERSION = 3
 
 const assertionTypes = new Set([
   'fault.injected',
@@ -8,6 +8,12 @@ const assertionTypes = new Set([
   'result.errorCount',
   'process.exitCode',
   'process.timedOut',
+  'crash.readyObserved',
+  'crash.exitCode',
+  'crash.openTurnCount',
+  'recovery.exitCode',
+  'recovery.timedOut',
+  'recovery.loadedSessionCount',
   'session.count',
   'session.sequenceContiguous',
   'session.openTurnCount',
@@ -71,7 +77,9 @@ function validateRuntime(runtime, issues) {
     issues.push('runtime must be an object')
     return
   }
-  if (runtime.mode !== 'headless') issues.push('runtime.mode must equal "headless"')
+  if (!['headless', 'crash-recovery'].includes(runtime.mode)) {
+    issues.push('runtime.mode must be "headless" or "crash-recovery"')
+  }
   if (typeof runtime.task !== 'string' || runtime.task.trim() === '') {
     issues.push('runtime.task must be a non-empty string')
   }
@@ -90,6 +98,30 @@ function validateRuntime(runtime, issues) {
   if (runtime.timeoutMs === undefined) runtime.timeoutMs = 120_000
   if (!Number.isInteger(runtime.timeoutMs) || runtime.timeoutMs < 10 || runtime.timeoutMs > 600_000) {
     issues.push('runtime.timeoutMs must be an integer from 10 to 600000')
+  }
+  if (runtime.mode === 'crash-recovery') {
+    if (runtime.crashDelayMs === undefined) runtime.crashDelayMs = 250
+    if (
+      !Number.isInteger(runtime.crashDelayMs) ||
+      runtime.crashDelayMs < 0 ||
+      runtime.crashDelayMs > 10_000
+    ) {
+      issues.push('runtime.crashDelayMs must be an integer from 0 to 10000')
+    }
+    if (runtime.recoveryTimeoutMs === undefined) runtime.recoveryTimeoutMs = 30_000
+    if (
+      !Number.isInteger(runtime.recoveryTimeoutMs) ||
+      runtime.recoveryTimeoutMs < 10 ||
+      runtime.recoveryTimeoutMs > 600_000
+    ) {
+      issues.push('runtime.recoveryTimeoutMs must be an integer from 10 to 600000')
+    }
+    if (
+      runtime.crashFaultId !== undefined &&
+      (typeof runtime.crashFaultId !== 'string' || runtime.crashFaultId.trim() === '')
+    ) {
+      issues.push('runtime.crashFaultId must be a non-empty string when provided')
+    }
   }
   if (runtime.killGraceMs === undefined) runtime.killGraceMs = 1_000
   if (!Number.isInteger(runtime.killGraceMs) || runtime.killGraceMs < 0 || runtime.killGraceMs > 10_000) {
@@ -287,6 +319,19 @@ export function validateScenario(input, source = 'scenario') {
   ) {
     issues.push('replay is required for headless scenarios with LLM faults')
   }
+  if (scenario.runtime?.mode === 'crash-recovery') {
+    const hangFaults = scenario.faults?.filter(
+      (fault) => fault?.target === 'llm' && fault.effect?.type === 'hang',
+    ) ?? []
+    if (hangFaults.length === 0) {
+      issues.push('crash-recovery requires at least one LLM hang fault')
+    } else if (scenario.runtime.crashFaultId === undefined) {
+      scenario.runtime.crashFaultId = hangFaults[0].id
+    } else if (!hangFaults.some((fault) => fault.id === scenario.runtime.crashFaultId)) {
+      issues.push('runtime.crashFaultId must identify an LLM hang fault')
+    }
+    if (scenario.replay === undefined) issues.push('crash-recovery requires replay')
+  }
 
   if (scenario.fixture !== undefined) {
     if (!isObject(scenario.fixture)) {
@@ -323,16 +368,27 @@ export function validateScenario(input, source = 'scenario') {
           issues.push(`${path}.tool must be a non-empty string`)
         }
         validateComparison(assertion, path, issues)
-      } else if (['session.count', 'session.openTurnCount', 'session.interruptedTurnCount'].includes(assertion.type)) {
+      } else if ([
+        'crash.openTurnCount',
+        'recovery.loadedSessionCount',
+        'session.count',
+        'session.openTurnCount',
+        'session.interruptedTurnCount',
+      ].includes(assertion.type)) {
         validateComparison(assertion, path, issues)
-      } else if (assertion.type === 'process.exitCode') {
+      } else if (['process.exitCode', 'crash.exitCode', 'recovery.exitCode'].includes(assertion.type)) {
         if (
           !Object.hasOwn(assertion, 'equals') ||
           !(assertion.equals === null || (Number.isInteger(assertion.equals) && assertion.equals >= 0))
         ) {
           issues.push(`${path}.equals must be null or a non-negative integer`)
         }
-      } else if (['process.timedOut', 'session.sequenceContiguous'].includes(assertion.type)) {
+      } else if ([
+        'process.timedOut',
+        'crash.readyObserved',
+        'recovery.timedOut',
+        'session.sequenceContiguous',
+      ].includes(assertion.type)) {
         if (typeof assertion.equals !== 'boolean') issues.push(`${path}.equals must be a boolean`)
       } else if (assertion.type === 'session.turnReasonCount') {
         if (typeof assertion.reason !== 'string' || assertion.reason.trim() === '') {

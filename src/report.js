@@ -81,8 +81,15 @@ export function reportToJUnit(report) {
   const failures = assertions.filter((assertion) => !assertion.passed).length
     + infrastructureErrors.length
     + (report.status !== 'passed' && assertions.every((assertion) => assertion.passed) && infrastructureErrors.length === 0 ? 1 : 0)
-  const stdout = report.process?.stdout ?? JSON.stringify(report.summary ?? {})
-  const stderr = report.process?.stderr ?? ''
+  const phaseProcesses = report.source === 'dsh-crash-recovery'
+    ? [report.crash?.process, report.recovery?.process].filter(Boolean)
+    : []
+  const stdout = phaseProcesses.length > 0
+    ? phaseProcesses.map((processResult) => processResult.stdout ?? '').join('')
+    : report.process?.stdout ?? JSON.stringify(report.summary ?? {})
+  const stderr = phaseProcesses.length > 0
+    ? phaseProcesses.map((processResult) => processResult.stderr ?? '').join('')
+    : report.process?.stderr ?? ''
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<testsuite name="${escapeXml(report.scenario?.name ?? 'scenario')}" tests="${cases.length}" failures="${failures}" errors="0" time="${durationSeconds}" timestamp="${escapeXml(report.startedAt ?? new Date(0).toISOString())}">`,

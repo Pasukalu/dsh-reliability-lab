@@ -11,9 +11,15 @@ infrastructure, not as a production enhancement.
 - Headless runs copy a profile template into an isolated `DSH_HOME`, create a disposable workspace,
   invoke the launcher without a shell, cap captured output, and terminate the exact POSIX process
   group when the configured bound expires.
+- Crash-recovery mode intentionally performs forceful termination after an adapter-owned ready
+  marker. It does not run graceful shutdown hooks. Never point its session root or `DSH_HOME` at a
+  production profile; both boots must remain inside the disposable run root.
+- The recovery boot reuses only that disposable home and session root, disables the ordinary
+  Headless startup/runner and model rows, invokes `sessionPersistence.load(id)` for every listed
+  session, writes its evidence report, then requests bounded shutdown through `appExit`.
 - Replay `readyFile` values are relative paths and are confined beneath the run root.
 - Runtime environment values never override the runner-owned `DSH_HOME`, permission mode,
-  telemetry opt-out, or Replay fixture paths.
+  telemetry opt-out, phase markers, recovery report path, or Replay fixture paths.
 - The child inherits the caller's remaining environment so real-provider scenarios can resolve
   credentials. Prefer Replay mode for CI, and launch from a scrubbed environment when credentials
   are unnecessary.

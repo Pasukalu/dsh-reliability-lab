@@ -3,9 +3,10 @@
 Deterministic fault injection, Replay LLM testing, and durable-session assertions for
 DeepSeek Harness agents.
 
-> Status: `0.2.0-alpha.0`. Offline tool fixtures, the opt-in Cordis wrapper, official
+> Status: `0.3.0-alpha.0`. Offline tool fixtures, the opt-in Cordis wrapper, official
 > `@deepseek-ai/dsh-llm-replay` sidecars, isolated `dsh --profile headless` orchestration,
-> session JSONL auditing, JSON evidence, and JUnit XML are implemented.
+> deliberate process crash/restart, cold interrupted-turn recovery, session JSONL auditing,
+> JSON evidence, and JUnit XML are implemented.
 
 ## Why this exists
 
@@ -13,6 +14,7 @@ Agent evaluations usually score answer quality. This project tests operational b
 
 - Does the agent recover after a tool timeout, executor exception, or transient LLM failure?
 - Does a headless run finish inside a hard process and output bound?
+- After an uncatchable process kill, does a fresh Harness boot durably close the interrupted turn?
 - Is the persisted event sequence contiguous and every turn durably closed?
 - Can the same failure be reproduced without an API key in local runs and CI?
 - Can CI consume the result as both detailed JSON and standard JUnit XML?
@@ -55,6 +57,26 @@ Then run the included keyless retry scenario:
 node src/cli.js run scenarios/headless-llm-retry.yaml \
   --junit .dsh-rel/headless-llm-retry.xml
 ```
+
+Or run the two-boot crash-recovery scenario against the same prepared template:
+
+```sh
+node src/cli.js run scenarios/crash-recovery.yaml \
+  --junit .dsh-rel/crash-recovery.xml
+```
+
+The first boot enters an official Replay `hang`, waits for its ready marker, and receives a direct
+`SIGKILL` (or the platform's forceful child termination). After inspecting the still-open durable
+turn, the runner starts a second process against the same isolated `DSH_HOME` and session root. A
+small `dsh-reliability-lab/recovery-probe` plugin calls `sessionPersistence.list()` and then
+`load(id)` for every session, causing the Harness persistence backend itself to commit cold repair.
+The runner audits the on-disk log again and proves the before/after transition.
+
+This deliberately uses `load(id)`, not `inspect(id)`: the upstream
+[persistence contract](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/persistence.md#crash-recovery-preserves-an-interrupted-turn)
+defines cold `load` as the operation that commits synthetic closing events, while `inspect` is
+non-mutating. The probe follows the official Headless driver's lifecycle shape by awaiting Loader
+settlement and requesting shutdown through launcher-owned `appExit`.
 
 Each invocation copies `runtime.homeTemplate` into a fresh run directory, creates a disposable
 workspace, forces raw/unpacked session persistence, disables native model adapters when Replay is
@@ -156,6 +178,50 @@ lane; record the fixture with `packChunks: false`, or use `patch` mode with the 
 The parser accepts JSON plus the documented block-style YAML subset. Unsupported YAML features
 fail loudly rather than being interpreted ambiguously.
 
+### Two-boot crash recovery
+
+```yaml
+version: 1
+name: cold recovery closes a killed LLM turn
+
+faults:
+  - id: first-model-hang
+    target: llm
+    occurrence: 1
+    effect:
+      type: hang
+      readyFile: markers/first-model-hang.ready
+
+runtime:
+  mode: crash-recovery
+  task: Enter the deterministic model hang and wait.
+  homeTemplate: ../.dsh-rel/headless-template
+  crashFaultId: first-model-hang
+  crashDelayMs: 250
+  timeoutMs: 60000
+  recoveryTimeoutMs: 30000
+
+replay:
+  fixture: ./fixtures/replay-success.jsonl
+  mode: insert
+
+assertions:
+  - type: crash.readyObserved
+    equals: true
+  - type: crash.openTurnCount
+    equals: 1
+  - type: recovery.loadedSessionCount
+    equals: 1
+  - type: session.openTurnCount
+    equals: 0
+  - type: session.interruptedTurnCount
+    equals: 1
+```
+
+`crashFaultId` defaults to the first LLM `hang` rule. `crashDelayMs` gives the append-only backend a
+short deterministic durability window after the adapter publishes its marker; it defaults to
+250 ms and is bounded to 10 seconds. `recoveryTimeoutMs` bounds the independent second boot.
+
 ## Session evidence
 
 Headless runs generate a final overlay that sets the JSONL backend to `compression: none` and
@@ -175,9 +241,19 @@ Headless scenarios receive implicit safety assertions unless they override the s
 - all sequences are contiguous;
 - no turn remains open.
 
+Crash-recovery scenarios instead receive implicit transition assertions unless overridden:
+
+- the hang marker was observed and the crash process has no numeric exit code;
+- at least one turn is open before recovery;
+- the recovery process exits with `0` before its bound;
+- the probe cold-loads at least one session;
+- final sequences are contiguous, no turn remains open, and at least one turn is `interrupted`.
+
 Available hosted assertions include `process.exitCode`, `process.timedOut`, `session.count`,
 `session.sequenceContiguous`, `session.openTurnCount`, `session.interruptedTurnCount`,
-`session.turnReasonCount`, and `session.eventCount`.
+`session.turnReasonCount`, and `session.eventCount`. Two-boot runs additionally expose
+`crash.readyObserved`, `crash.exitCode`, `crash.openTurnCount`, `recovery.exitCode`,
+`recovery.timedOut`, and `recovery.loadedSessionCount`.
 
 Audit a standalone raw artifact with:
 
@@ -226,8 +302,8 @@ Exit codes:
 ## Roadmap
 
 - `0.1`: deterministic tool timeout/throw injection, assertions, JSON report — complete
-- `0.2`: Replay LLM faults, isolated Headless runner, session audit, JUnit — current
-- `0.3`: deliberate process kill/restart and interrupted-turn recovery across two boots
+- `0.2`: Replay LLM faults, isolated Headless runner, session audit, JUnit — complete
+- `0.3`: deliberate process kill/restart and interrupted-turn recovery across two boots — current
 - `0.4`: nested-agent session graphs and side-effect/idempotency assertions
 - `1.0`: stable scenario contract, compatibility matrix, and HTML timeline
 

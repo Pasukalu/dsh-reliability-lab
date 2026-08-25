@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -136,25 +137,49 @@ export function runBoundedProcess(command, args, options) {
     let outputLimitExceeded = false
     let stopping = false
     let forceTimer
+    let readyTimer
+    let readyPoll
     let timeout
     let settled = false
+    let terminationReason = null
+    let readyObserved = false
+
+    const hardKill = () => {
+      try { killProcessTree(child, 'SIGKILL') } catch { child.kill('SIGKILL') }
+    }
+
+    const cleanup = () => {
+      clearTimeout(timeout)
+      clearTimeout(forceTimer)
+      clearTimeout(readyTimer)
+      clearInterval(readyPoll)
+    }
 
     const stop = (reason) => {
       if (stopping) return
       stopping = true
+      terminationReason = reason
       if (reason === 'timeout') timedOut = true
       if (reason === 'output-limit') outputLimitExceeded = true
+      if (reason === 'ready-file') {
+        clearTimeout(timeout)
+        const delayMs = options.readyKillDelayMs ?? 0
+        if (delayMs === 0) hardKill()
+        else {
+          readyTimer = setTimeout(hardKill, delayMs)
+          readyTimer.unref?.()
+        }
+        return
+      }
       try {
         killProcessTree(child, 'SIGTERM')
       } catch {
         child.kill('SIGTERM')
       }
       if (options.killGraceMs === 0) {
-        try { killProcessTree(child, 'SIGKILL') } catch { child.kill('SIGKILL') }
+        hardKill()
       } else {
-        forceTimer = setTimeout(() => {
-          try { killProcessTree(child, 'SIGKILL') } catch { child.kill('SIGKILL') }
-        }, options.killGraceMs)
+        forceTimer = setTimeout(hardKill, options.killGraceMs)
         forceTimer.unref?.()
       }
     }
@@ -172,15 +197,13 @@ export function runBoundedProcess(command, args, options) {
     child.once('error', (error) => {
       if (settled) return
       settled = true
-      clearTimeout(timeout)
-      clearTimeout(forceTimer)
+      cleanup()
       rejectPromise(new ProcessLaunchError(command, error))
     })
     child.once('close', (exitCode, signal) => {
       if (settled) return
       settled = true
-      clearTimeout(timeout)
-      clearTimeout(forceTimer)
+      cleanup()
       resolvePromise({
         command,
         args: [...args],
@@ -188,6 +211,8 @@ export function runBoundedProcess(command, args, options) {
         signal,
         timedOut,
         outputLimitExceeded,
+        terminationReason,
+        readyObserved,
         stdout: Buffer.concat(stdout).toString('utf8'),
         stderr: Buffer.concat(stderr).toString('utf8'),
         capturedBytes: Math.min(capturedBytes, options.maxOutputBytes),
@@ -196,6 +221,15 @@ export function runBoundedProcess(command, args, options) {
     })
     timeout = setTimeout(() => stop('timeout'), options.timeoutMs)
     timeout.unref?.()
+    if (options.readyFile !== undefined) {
+      readyPoll = setInterval(() => {
+        if (!existsSync(options.readyFile)) return
+        readyObserved = true
+        clearInterval(readyPoll)
+        stop('ready-file')
+      }, options.readyPollMs ?? 10)
+      readyPoll.unref?.()
+    }
   })
 }
 
@@ -214,6 +248,103 @@ async function prepareDirectory(target, template) {
     return
   }
   await cp(template, target, { recursive: true, errorOnExist: true, force: false })
+}
+
+async function prepareHostedArtifacts(scenario, source, options) {
+  const runRoot = await freshRunRoot(options.runRoot)
+  const home = join(runRoot, 'home')
+  const workspace = join(runRoot, 'workspace')
+  const sessionRoot = join(runRoot, 'sessions')
+  const patchFile = join(runRoot, 'harness.patch.yml')
+  const recoveryPatchFile = join(runRoot, 'recovery.patch.yml')
+  const scenarioFile = join(runRoot, 'scenario.json')
+  const pluginReportFile = join(runRoot, 'plugin-report.json')
+  const recoveryReportFile = join(runRoot, 'recovery-report.json')
+  const overrideFile = join(runRoot, 'replay.override.json')
+
+  const homeTemplate = scenario.runtime.homeTemplate === undefined
+    ? undefined
+    : resolveScenarioFile(source, scenario.runtime.homeTemplate)
+  const workspaceTemplate = scenario.runtime.workspaceTemplate === undefined
+    ? undefined
+    : resolveScenarioFile(source, scenario.runtime.workspaceTemplate)
+  await prepareDirectory(home, homeTemplate)
+  await prepareDirectory(workspace, workspaceTemplate)
+  await mkdir(sessionRoot, { recursive: true })
+  await writeJsonReport(scenarioFile, scenario)
+
+  let replay
+  let replayOverride
+  if (scenario.replay) {
+    replayOverride = await materializeReplayOverride(scenario, { source, readyRoot: runRoot })
+    await writeJsonReport(overrideFile, replayOverride)
+    for (const entry of Array.isArray(replayOverride)
+      ? replayOverride
+      : replayOverride.patches.map((patch) => patch.entry)) {
+      if (entry.kind === 'hang' && entry.readyFile) await mkdir(dirname(entry.readyFile), { recursive: true })
+    }
+    replay = {
+      fixture: resolveScenarioFile(source, scenario.replay.fixture),
+      overrideFile,
+    }
+  }
+
+  return {
+    runRoot,
+    home,
+    workspace,
+    sessionRoot,
+    patchFile,
+    recoveryPatchFile,
+    scenarioFile,
+    pluginReportFile,
+    recoveryReportFile,
+    overrideFile,
+    replay,
+    replayOverride,
+  }
+}
+
+/** Build a cold-boot overlay that invokes only persistence recovery and exits. */
+export function buildRecoveryPatch({ sessionRoot, recoveryReport }) {
+  return `${[
+    '# Generated by dsh-reliability-lab. Cold recovery probe overlay.',
+    '- id: session-persistence-jsonl',
+    '  config:',
+    `    root: ${yamlString(sessionRoot)}`,
+    '    compression: none',
+    '    packChunks: false',
+    '- id: headless-startup',
+    '  disabled: true',
+    '- id: headless-runner',
+    '  disabled: true',
+    '- id: llm-deepseek',
+    '  disabled: true',
+    '- id: llm-pi-ai',
+    '  disabled: true',
+    '- id: session-title-llm',
+    '  disabled: true',
+    '- id: agent-default-model',
+    '  disabled: true',
+    '- insert:',
+    '    - id: dsh-rel-recovery-probe',
+    '      name: dsh-reliability-lab/recovery-probe',
+    '      config:',
+    `        reportRoot: ${yamlString(dirname(recoveryReport))}`,
+    `        reportPath: ${yamlString(recoveryReport)}`,
+    '        requireSessions: true',
+  ].join('\n')}\n`
+}
+
+function crashReadyFile(scenario, replayOverride) {
+  const fault = scenario.faults.find((candidate) => candidate.id === scenario.runtime.crashFaultId)
+  const entry = Array.isArray(replayOverride)
+    ? replayOverride[fault.occurrence - 1]
+    : replayOverride?.patches.find((patch) => patch.at === fault.occurrence - 1)?.entry
+  if (entry?.kind !== 'hang' || typeof entry.readyFile !== 'string') {
+    throw new Error(`crash fault ${JSON.stringify(fault.id)} did not materialize a readyFile`)
+  }
+  return entry.readyFile
 }
 
 async function readPluginReport(file) {
@@ -252,6 +383,37 @@ function effectiveAssertions(scenario) {
   return assertions
 }
 
+function effectiveCrashRecoveryAssertions(scenario) {
+  const assertions = structuredClone(scenario.assertions)
+  const defaults = [
+    { type: 'crash.readyObserved', equals: true, implicit: true },
+    { type: 'crash.exitCode', equals: null, implicit: true },
+    { type: 'crash.openTurnCount', min: 1, implicit: true },
+    { type: 'recovery.timedOut', equals: false, implicit: true },
+    { type: 'recovery.exitCode', equals: 0, implicit: true },
+    { type: 'recovery.loadedSessionCount', min: 1, implicit: true },
+    { type: 'session.count', min: 1, implicit: true },
+    { type: 'session.sequenceContiguous', equals: true, implicit: true },
+    { type: 'session.openTurnCount', equals: 0, implicit: true },
+    { type: 'session.interruptedTurnCount', min: 1, implicit: true },
+  ]
+  for (const assertion of defaults) {
+    if (!assertions.some((candidate) => candidate.type === assertion.type)) assertions.push(assertion)
+  }
+  return assertions
+}
+
+function collectSessionInfrastructureErrors(target, sessions, phase) {
+  target.push(...sessions.parseErrors.map((error) => ({ kind: `${phase}-session-parse`, ...error })))
+  for (const session of sessions.sessions) {
+    target.push(...session.structuralViolations.map((message) => ({
+      kind: `${phase}-session-structure`,
+      file: session.file,
+      message,
+    })))
+  }
+}
+
 /** Run a Scenario v1 against the official `dsh --profile headless` process contract. */
 export async function runHeadlessScenario(input, options = {}) {
   const source = options.source ?? 'scenario'
@@ -260,41 +422,18 @@ export async function runHeadlessScenario(input, options = {}) {
 
   const startedAt = new Date()
   const monotonicStart = performance.now()
-  const runRoot = await freshRunRoot(options.runRoot)
-  const home = join(runRoot, 'home')
-  const workspace = join(runRoot, 'workspace')
-  const sessionRoot = join(runRoot, 'sessions')
-  const patchFile = join(runRoot, 'harness.patch.yml')
-  const scenarioFile = join(runRoot, 'scenario.json')
-  const pluginReportFile = join(runRoot, 'plugin-report.json')
-  const overrideFile = join(runRoot, 'replay.override.json')
-
-  const homeTemplate = scenario.runtime.homeTemplate === undefined
-    ? undefined
-    : resolveScenarioFile(source, scenario.runtime.homeTemplate)
-  const workspaceTemplate = scenario.runtime.workspaceTemplate === undefined
-    ? undefined
-    : resolveScenarioFile(source, scenario.runtime.workspaceTemplate)
-  await prepareDirectory(home, homeTemplate)
-  await prepareDirectory(workspace, workspaceTemplate)
-  await mkdir(sessionRoot, { recursive: true })
-  await writeJsonReport(scenarioFile, scenario)
-
-  let replay
-  let replayOverride
-  if (scenario.replay) {
-    replayOverride = await materializeReplayOverride(scenario, { source, readyRoot: runRoot })
-    await writeJsonReport(overrideFile, replayOverride)
-    for (const entry of Array.isArray(replayOverride)
-      ? replayOverride
-      : replayOverride.patches.map((patch) => patch.entry)) {
-      if (entry.kind === 'hang' && entry.readyFile) await mkdir(dirname(entry.readyFile), { recursive: true })
-    }
-    replay = {
-      fixture: resolveScenarioFile(source, scenario.replay.fixture),
-      overrideFile,
-    }
-  }
+  const {
+    runRoot,
+    home,
+    workspace,
+    sessionRoot,
+    patchFile,
+    scenarioFile,
+    pluginReportFile,
+    overrideFile,
+    replay,
+    replayOverride,
+  } = await prepareHostedArtifacts(scenario, source, options)
 
   await writeFile(patchFile, buildHeadlessPatch({
     scenario,
@@ -393,5 +532,185 @@ export async function runHeadlessScenario(input, options = {}) {
     assertions,
     infrastructureErrors,
     artifacts: { runRoot, home, workspace, sessionRoot, patchFile, scenarioFile, pluginReportFile },
+  }
+}
+
+/** Force-kill one Headless boot at an LLM hang marker, then cold-load the same sessions. */
+export async function runCrashRecoveryScenario(input, options = {}) {
+  const source = options.source ?? 'scenario'
+  const scenario = validateScenario(input, source)
+  if (scenario.runtime?.mode !== 'crash-recovery') {
+    throw new Error('crash recovery run requires runtime.mode: crash-recovery')
+  }
+
+  const startedAt = new Date()
+  const monotonicStart = performance.now()
+  const {
+    runRoot,
+    home,
+    workspace,
+    sessionRoot,
+    patchFile,
+    recoveryPatchFile,
+    scenarioFile,
+    pluginReportFile,
+    recoveryReportFile,
+    overrideFile,
+    replay,
+    replayOverride,
+  } = await prepareHostedArtifacts(scenario, source, options)
+  if (!replay || !replayOverride) throw new Error('crash recovery run requires a replay override')
+
+  const readyFile = crashReadyFile(scenario, replayOverride)
+  await writeFile(patchFile, buildHeadlessPatch({
+    scenario,
+    sessionRoot,
+    scenarioFile,
+    pluginReport: pluginReportFile,
+    replay,
+  }), 'utf8')
+
+  const crashArgs = [
+    ...scenario.runtime.commandArgs,
+    '--profile', scenario.runtime.profile,
+    '--patch', patchFile,
+    ...scenario.runtime.launcherArgs,
+    scenario.runtime.task,
+  ]
+  const commonEnv = {
+    ...process.env,
+    ...scenario.runtime.env,
+    DSH_HOME: home,
+    DSH_PERMISSION_MODE: scenario.runtime.permissionMode,
+    DSH_TELEMETRY_DISABLED: '1',
+    DSH_REL_RUN_ROOT: runRoot,
+    DSH_REL_SESSION_ROOT: sessionRoot,
+  }
+  const crashProcess = await runBoundedProcess(scenario.runtime.command, crashArgs, {
+    cwd: workspace,
+    env: {
+      ...commonEnv,
+      DSH_REL_PHASE: 'crash',
+      DSH_REL_CRASH_READY_FILE: readyFile,
+      DSH_SNAPSHOT_FILE: replay.fixture,
+      DSH_SNAPSHOT_OVERRIDE: replay.overrideFile,
+    },
+    timeoutMs: scenario.runtime.timeoutMs,
+    killGraceMs: scenario.runtime.killGraceMs,
+    maxOutputBytes: scenario.runtime.maxOutputBytes,
+    readyFile,
+    readyKillDelayMs: scenario.runtime.crashDelayMs,
+  })
+  const crashSessions = await inspectSessionRoot(sessionRoot)
+
+  await writeFile(recoveryPatchFile, buildRecoveryPatch({
+    sessionRoot,
+    recoveryReport: recoveryReportFile,
+  }), 'utf8')
+  const recoveryArgs = [
+    ...scenario.runtime.commandArgs,
+    '--profile', scenario.runtime.profile,
+    '--patch', recoveryPatchFile,
+  ]
+  const recoveryProcess = await runBoundedProcess(scenario.runtime.command, recoveryArgs, {
+    cwd: workspace,
+    env: {
+      ...commonEnv,
+      DSH_REL_PHASE: 'recovery',
+      DSH_REL_RECOVERY_REPORT: recoveryReportFile,
+    },
+    timeoutMs: scenario.runtime.recoveryTimeoutMs,
+    killGraceMs: scenario.runtime.killGraceMs,
+    maxOutputBytes: scenario.runtime.maxOutputBytes,
+  })
+  const sessions = await inspectSessionRoot(sessionRoot)
+
+  const infrastructureErrors = []
+  let pluginReport
+  let recoveryReport
+  try {
+    pluginReport = await readPluginReport(pluginReportFile)
+  } catch (error) {
+    infrastructureErrors.push({ kind: 'plugin-report', message: error.message })
+  }
+  try {
+    recoveryReport = await readPluginReport(recoveryReportFile)
+    if (recoveryReport === undefined) {
+      infrastructureErrors.push({ kind: 'recovery-report', message: 'recovery probe did not write a report' })
+    } else if (recoveryReport.status !== 'passed') {
+      infrastructureErrors.push({ kind: 'recovery-report', message: 'recovery probe reported failure' })
+    }
+  } catch (error) {
+    infrastructureErrors.push({ kind: 'recovery-report', message: error.message })
+  }
+  if (crashProcess.outputLimitExceeded) {
+    infrastructureErrors.push({ kind: 'crash-output-limit', message: 'crash boot output exceeded maxOutputBytes' })
+  }
+  if (recoveryProcess.outputLimitExceeded) {
+    infrastructureErrors.push({ kind: 'recovery-output-limit', message: 'recovery boot output exceeded maxOutputBytes' })
+  }
+  collectSessionInfrastructureErrors(infrastructureErrors, crashSessions, 'crash')
+  collectSessionInfrastructureErrors(infrastructureErrors, sessions, 'recovery')
+
+  const observed = pluginFacts(pluginReport)
+  const facts = {
+    ...observed,
+    replayPatchCount: replayFaultCount(replayOverride),
+    process: recoveryProcess,
+    crash: { process: crashProcess, sessions: crashSessions },
+    recovery: { process: recoveryProcess, report: recoveryReport },
+    sessions,
+  }
+  const assertions = evaluateAssertions(effectiveCrashRecoveryAssertions(scenario), facts)
+  const passed = infrastructureErrors.length === 0 && assertions.every((assertion) => assertion.passed)
+  const finishedAt = new Date()
+
+  return {
+    schemaVersion: REPORT_VERSION,
+    source: 'dsh-crash-recovery',
+    scenario: { name: scenario.name, version: scenario.version, seed: scenario.seed },
+    status: passed ? 'passed' : 'failed',
+    startedAt: startedAt.toISOString(),
+    finishedAt: finishedAt.toISOString(),
+    durationMs: Math.round((performance.now() - monotonicStart) * 1000) / 1000,
+    summary: {
+      crashReadyObserved: crashProcess.readyObserved,
+      crashOpenTurns: crashSessions.openTurnCount,
+      recoveredSessions: recoveryReport?.summary?.loaded ?? 0,
+      sessions: sessions.count,
+      events: sessions.eventCount,
+      interruptedTurns: sessions.interruptedTurnCount,
+      openTurns: sessions.openTurnCount,
+      replayFaults: facts.replayPatchCount,
+      injectedToolFaults: observed.injectedFaults.length,
+      assertions: assertions.length,
+      failedAssertions: assertions.filter((assertion) => !assertion.passed).length,
+      infrastructureErrors: infrastructureErrors.length,
+    },
+    process: recoveryProcess,
+    crash: { readyFile, process: crashProcess, sessions: crashSessions },
+    recovery: { process: recoveryProcess, report: recoveryReport },
+    sessions,
+    replay: {
+      mode: scenario.replay.mode,
+      fixture: replay.fixture,
+      overrideFile,
+      injectedEntries: facts.replayPatchCount,
+      crashFaultId: scenario.runtime.crashFaultId,
+    },
+    plugin: pluginReport,
+    assertions,
+    infrastructureErrors,
+    artifacts: {
+      runRoot,
+      home,
+      workspace,
+      sessionRoot,
+      patchFile,
+      recoveryPatchFile,
+      scenarioFile,
+      pluginReportFile,
+      recoveryReportFile,
+    },
   }
 }

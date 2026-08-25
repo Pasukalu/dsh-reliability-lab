@@ -26,6 +26,18 @@ export function evaluateAssertions(assertions, facts) {
       actual = facts.process?.exitCode ?? null
     } else if (assertion.type === 'process.timedOut') {
       actual = facts.process?.timedOut ?? false
+    } else if (assertion.type === 'crash.readyObserved') {
+      actual = facts.crash?.process?.readyObserved ?? false
+    } else if (assertion.type === 'crash.exitCode') {
+      actual = facts.crash?.process?.exitCode ?? null
+    } else if (assertion.type === 'crash.openTurnCount') {
+      actual = facts.crash?.sessions?.openTurnCount ?? 0
+    } else if (assertion.type === 'recovery.exitCode') {
+      actual = facts.recovery?.process?.exitCode ?? null
+    } else if (assertion.type === 'recovery.timedOut') {
+      actual = facts.recovery?.process?.timedOut ?? false
+    } else if (assertion.type === 'recovery.loadedSessionCount') {
+      actual = facts.recovery?.report?.summary?.loaded ?? 0
     } else if (assertion.type === 'session.count') {
       actual = facts.sessions?.count ?? 0
     } else if (assertion.type === 'session.sequenceContiguous') {

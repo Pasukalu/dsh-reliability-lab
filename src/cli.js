@@ -9,7 +9,7 @@ import { ScenarioValidationError } from './contracts.js'
 import { materializeReplayOverride, replayFaultCount } from './replay.js'
 import { inspectSessionFile } from './session-log.js'
 
-const VERSION = '0.2.0-alpha.0'
+const VERSION = '0.3.0-alpha.0'
 
 function help() {
   return `dsh-rel ${VERSION}
@@ -24,7 +24,7 @@ Usage:
 
 Commands:
   validate   Parse and validate a Scenario v1 document.
-  run        Execute an offline fixture or isolated DSH Headless scenario.
+  run        Execute an offline fixture or isolated DSH Headless/recovery scenario.
   replay-override
              Materialize an official dsh-llm-replay sidecar.
   inspect-session
@@ -97,7 +97,7 @@ export async function main(argv = process.argv.slice(2)) {
     return 0
   }
 
-  const runRoot = scenario.runtime?.mode === 'headless'
+  const runRoot = scenario.runtime !== undefined
     ? option(argv, '--run-root') ?? join(
       process.cwd(),
       '.dsh-rel',
@@ -125,6 +125,14 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(
       `exit=${String(report.process.exitCode)} sessions=${report.summary.sessions} ` +
       `events=${report.summary.events} replayFaults=${report.summary.replayFaults} ` +
+      `failedAssertions=${report.summary.failedAssertions}`,
+    )
+    console.log(`runRoot=${report.artifacts.runRoot}`)
+  } else if (report.source === 'dsh-crash-recovery') {
+    console.log(
+      `crashExit=${String(report.crash.process.exitCode)} ` +
+      `recoveryExit=${String(report.recovery.process.exitCode)} ` +
+      `beforeOpen=${report.summary.crashOpenTurns} interrupted=${report.summary.interruptedTurns} ` +
       `failedAssertions=${report.summary.failedAssertions}`,
     )
     console.log(`runRoot=${report.artifacts.runRoot}`)

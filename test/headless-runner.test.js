@@ -4,7 +4,7 @@ import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { loadScenario } from '../src/scenario.js'
-import { runHeadlessScenario } from '../src/headless-runner.js'
+import { runCrashRecoveryScenario, runHeadlessScenario } from '../src/headless-runner.js'
 import { parseYamlLite } from '../src/yaml-lite.js'
 
 test('orchestrates an isolated headless process and audits its durable session', async () => {
@@ -59,4 +59,34 @@ test('bounds a stalled headless process and lets the scenario assert the termina
   assert.equal(report.status, 'passed')
   assert.equal(report.process.timedOut, true)
   assert.equal(report.process.exitCode, null)
+})
+
+test('kills at a replay marker and cold-recovers the interrupted turn on a second boot', async () => {
+  const scenarioFile = resolve('scenarios/crash-recovery.yaml')
+  const scenario = await loadScenario(scenarioFile)
+  scenario.runtime.command = process.execPath
+  scenario.runtime.commandArgs = [resolve('test-support/fake-dsh.mjs')]
+  scenario.runtime.crashDelayMs = 10
+  delete scenario.runtime.homeTemplate
+  const runRoot = await mkdtemp(join(tmpdir(), 'dsh-rel-crash-recovery-test-'))
+
+  const report = await runCrashRecoveryScenario(scenario, { source: scenarioFile, runRoot })
+
+  assert.equal(report.status, 'passed')
+  assert.equal(report.crash.process.exitCode, null)
+  assert.equal(report.crash.process.readyObserved, true)
+  assert.equal(report.crash.process.terminationReason, 'ready-file')
+  assert.equal(report.crash.sessions.openTurnCount, 1)
+  assert.equal(report.recovery.process.exitCode, 0)
+  assert.equal(report.recovery.report.summary.loaded, 1)
+  assert.equal(report.sessions.openTurnCount, 0)
+  assert.equal(report.sessions.interruptedTurnCount, 1)
+  assert.equal(report.sessions.sequenceContiguous, true)
+  assert.equal(report.infrastructureErrors.length, 0)
+  const recoveryPatch = await readFile(report.artifacts.recoveryPatchFile, 'utf8')
+  const rows = parseYamlLite(recoveryPatch)
+  assert.equal(rows.find((row) => row.id === 'headless-runner')?.disabled, true)
+  assert.equal(rows.find((row) => row.insert?.[0]?.id === 'dsh-rel-recovery-probe')?.insert[0].name,
+    'dsh-reliability-lab/recovery-probe')
+  assert.deepEqual(report.recovery.process.args.slice(-2), ['--patch', report.artifacts.recoveryPatchFile])
 })
