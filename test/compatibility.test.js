@@ -16,7 +16,7 @@ function report({
     status,
     environment: {
       producer: 'dsh-reliability-lab',
-      producerVersion: '0.5.0-alpha.0',
+      producerVersion: '0.6.0-alpha.0',
       harnessVersion,
       harnessVersionSource,
       nodeVersion,

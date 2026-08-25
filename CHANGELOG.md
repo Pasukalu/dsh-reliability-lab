@@ -3,6 +3,16 @@
 All notable changes to `dsh-reliability-lab` are documented here. Versions follow Semantic
 Versioning; prereleases may still change Scenario and report contracts.
 
+## 0.6.0-alpha.0 — 2026-08-25
+
+- Add a fingerprinted contract pack for Scenario v1, Evidence Report v5, and Compatibility Matrix
+  v1.
+- Publish Draft 2020-12 JSON Schemas, adapter protocol metadata, official report sources, and stable
+  capability identifiers through the package root and `dsh-reliability-lab/contract-pack`.
+- Add `contracts` export and `verify` validation commands for plugin and CI integration.
+- Validate report provenance and matrix count, lane-status, and verification consistency without a
+  runtime JSON Schema dependency.
+
 ## 0.5.0-alpha.0 — 2026-08-25
 
 - Add observed Harness/Node/platform/architecture compatibility matrices.

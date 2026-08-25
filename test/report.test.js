@@ -11,7 +11,7 @@ test('renders failed assertions and process output as valid JUnit XML text', () 
     startedAt: '2026-08-25T00:00:00.000Z',
     durationMs: 125,
     environment: {
-      producerVersion: '0.5.0-alpha.0',
+      producerVersion: '0.6.0-alpha.0',
       harnessVersion: 'rc<5',
       harnessVersionSource: 'declared',
       nodeVersion: '22.14.0',

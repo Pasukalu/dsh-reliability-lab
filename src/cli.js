@@ -11,6 +11,11 @@ import { materializeReplayOverride, replayFaultCount } from './replay.js'
 import { inspectSessionFile } from './session-log.js'
 import { buildCompatibilityMatrix } from './compatibility.js'
 import { compatibilityMatrixToHtml, reportToHtml, writeHtmlReport } from './html-report.js'
+import {
+  ContractValidationError,
+  createContractPack,
+  validateContractDocument,
+} from './contract-pack.js'
 import { PACKAGE_VERSION } from './version.js'
 
 const VERSION = PACKAGE_VERSION
@@ -19,6 +24,8 @@ function help() {
   return `dsh-rel ${VERSION}
 
 Usage:
+  dsh-rel contracts [--output <contract-pack.json>]
+  dsh-rel verify <document.json> [--kind <auto|scenario|report|matrix>]
   dsh-rel validate <scenario.yaml>
   dsh-rel run <scenario.yaml> [--output <report.json>] [--junit <report.xml>]
               [--html <report.html>] [--harness-version <version>]
@@ -31,6 +38,8 @@ Usage:
   dsh-rel --version
 
 Commands:
+  contracts  Export versioned JSON Schemas, adapter capabilities, and a stable fingerprint.
+  verify     Detect and validate a Scenario v1, Report v5, or Matrix v1 JSON document.
   validate   Parse and validate a Scenario v1 document.
   run        Execute a fixture, session audit, or isolated DSH Headless/recovery scenario.
   html       Render one self-contained, script-free HTML evidence timeline.
@@ -58,7 +67,7 @@ function option(args, name) {
 
 function positionalFiles(args) {
   const takesValue = new Set([
-    '--output', '--junit', '--html', '--run-root', '--harness-version',
+    '--output', '--junit', '--html', '--run-root', '--harness-version', '--kind',
   ])
   const files = []
   for (let index = 1; index < args.length; index += 1) {
@@ -97,14 +106,55 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   const [command, file] = argv
-  if (!['validate', 'run', 'html', 'matrix', 'replay-override', 'inspect-session'].includes(command)) {
+  if (![
+    'contracts',
+    'verify',
+    'validate',
+    'run',
+    'html',
+    'matrix',
+    'replay-override',
+    'inspect-session',
+  ].includes(command)) {
     throw new Error(`unknown command ${JSON.stringify(command)}`)
   }
+
+  if (command === 'contracts') {
+    if (positionalFiles(argv).length > 0) throw new Error('contracts does not accept an input file')
+    const pack = createContractPack()
+    const outputFile = option(argv, '--output')
+    if (outputFile) {
+      const target = await writeJsonReport(outputFile, pack)
+      console.log(`contracts=${target}`)
+      console.log(`fingerprint=sha256:${pack.fingerprint.value}`)
+    } else {
+      console.log(JSON.stringify(pack, null, 2))
+    }
+    return 0
+  }
+
   if (!file || file.startsWith('--')) {
-    const input = ['html', 'matrix'].includes(command)
+    const input = command === 'verify'
+      ? 'one JSON contract document'
+      : ['html', 'matrix'].includes(command)
       ? 'at least one JSON report'
       : command === 'inspect-session' ? 'a session JSONL file' : 'a scenario file'
     throw new Error(`${command} requires ${input}`)
+  }
+
+  if (command === 'verify') {
+    const files = positionalFiles(argv)
+    if (files.length !== 1) throw new Error('verify requires exactly one JSON contract document')
+    const documentFile = resolve(file)
+    const document = await readJson(documentFile, 'JSON contract document')
+    const result = validateContractDocument(document, option(argv, '--kind') ?? 'auto', documentFile)
+    const discriminator = result.kind === 'scenario'
+      ? `version=${result.document.version}`
+      : result.kind === 'report'
+        ? `schemaVersion=${result.document.schemaVersion}`
+        : `matrixVersion=${result.document.matrixVersion}`
+    console.log(`valid ${result.kind} contract: ${discriminator}`)
+    return 0
   }
 
   if (command === 'html') {
@@ -249,9 +299,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.exitCode = code
     },
     (error) => {
-      const prefix = error instanceof ScenarioValidationError ? 'scenario error' : 'error'
+      const contractError = error instanceof ContractValidationError
+      const scenarioError = error instanceof ScenarioValidationError
+      const prefix = contractError ? 'contract error' : scenarioError ? 'scenario error' : 'error'
       console.error(`${prefix}: ${error instanceof Error ? error.message : String(error)}`)
-      process.exitCode = error instanceof ScenarioValidationError ? 2 : 3
+      process.exitCode = contractError || scenarioError ? 2 : 3
     },
   )
 }

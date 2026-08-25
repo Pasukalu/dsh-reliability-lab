@@ -14,7 +14,7 @@ function evidenceReport() {
     status: 'failed',
     environment: {
       producer: 'dsh-reliability-lab',
-      producerVersion: '0.5.0-alpha.0',
+      producerVersion: '0.6.0-alpha.0',
       harnessVersion: '0.1.0-rc.5',
       harnessVersionSource: 'declared',
       nodeVersion: '22.14.0',

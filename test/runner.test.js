@@ -11,7 +11,7 @@ test('runs the timeout fixture and produces a passing evidence report', async ()
 
   assert.equal(report.status, 'passed')
   assert.equal(report.schemaVersion, 5)
-  assert.equal(report.environment.producerVersion, '0.5.0-alpha.0')
+  assert.equal(report.environment.producerVersion, '0.6.0-alpha.0')
   assert.equal(report.environment.harnessVersion, 'fixture-lane')
   assert.equal(report.environment.harnessVersionSource, 'declared')
   assert.deepEqual(report.summary, {

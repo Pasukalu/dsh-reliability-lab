@@ -22,6 +22,24 @@ export { evaluateAssertions } from './assertions.js'
 export { writeJsonReport, writeJUnitReport, reportToJUnit } from './report.js'
 export { reportToHtml, compatibilityMatrixToHtml, writeHtmlReport } from './html-report.js'
 export { buildCompatibilityMatrix, COMPATIBILITY_MATRIX_VERSION } from './compatibility.js'
+export {
+  CONTRACT_PACK_VERSION,
+  ADAPTER_PROTOCOL_VERSION,
+  CONTRACT_KINDS,
+  REPORT_STATUSES,
+  OFFICIAL_REPORT_SOURCES,
+  CAPABILITY_IDS,
+  SCENARIO_JSON_SCHEMA,
+  REPORT_JSON_SCHEMA,
+  MATRIX_JSON_SCHEMA,
+  CONTRACT_PACK,
+  createContractPack,
+  detectContractKind,
+  validateReportContract,
+  validateMatrixContract,
+  validateContractDocument,
+  ContractValidationError,
+} from './contract-pack.js'
 export { PACKAGE_VERSION, reportEnvironment, resolveHarnessVersion } from './version.js'
 export {
   buildReplayOverride,

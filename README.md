@@ -1,13 +1,14 @@
 # dsh-reliability-lab
 
-Deterministic fault injection, Replay LLM testing, and durable-session assertions for
-DeepSeek Harness agents.
+Deterministic fault injection, Replay LLM testing, durable-session assertions, and machine-readable
+integration contracts for DeepSeek Harness agents.
 
-> Status: `0.5.0-alpha.0`. Offline tool fixtures, the opt-in Cordis wrapper, official
+> Status: `0.6.0-alpha.0`. Offline tool fixtures, the opt-in Cordis wrapper, official
 > `@deepseek-ai/dsh-llm-replay` sidecars, isolated `dsh --profile headless` orchestration,
 > deliberate process crash/restart, cold interrupted-turn recovery, session JSONL auditing,
 > nested-agent graph validation, privacy-preserving side-effect ledgers, JSON evidence, and JUnit
-> XML, observed cross-version matrices, and self-contained HTML evidence timelines are implemented.
+> XML, observed cross-version matrices, self-contained HTML evidence timelines, and a fingerprinted
+> Scenario v1 / Report v5 / Matrix v1 contract pack are implemented.
 
 Source releases are published from
 [GitHub](https://github.com/Pasukalu/dsh-reliability-lab). Prerelease npm builds use the `next`
@@ -35,6 +36,8 @@ Agent evaluations usually score answer quality. This project tests operational b
 - Which exact Harness, Node, operating-system, architecture, and scenario combinations have direct
   evidence—and which combinations remain untested?
 - Can a reviewer inspect durable event ordering without loading a raw session payload into a tool?
+- Can a community adapter discover and validate exact contract versions without copying internal
+  validation logic?
 
 ## Keyless offline quick start
 
@@ -410,6 +413,41 @@ without v5 environment metadata collapse into an `unknown` runtime lane and cann
 verified. Compatibility matrix documents use their own independently versioned schema, currently
 `matrixVersion: 1`.
 
+## Machine-readable contract pack
+
+Export the exact schemas and adapter protocol metadata consumed by this build, then validate JSON
+artifacts in CI:
+
+```sh
+node src/cli.js contracts --output .dsh-rel/contracts.json
+node src/cli.js verify .dsh-rel/tool-timeout.json --kind report
+node src/cli.js verify .dsh-rel/compatibility/matrix.json
+```
+
+The same surface is available to plugins without importing internal modules:
+
+```js
+import {
+  CONTRACT_PACK,
+  createContractPack,
+  validateContractDocument,
+} from 'dsh-reliability-lab/contract-pack'
+
+const { kind, document } = validateContractDocument(candidate, 'auto', 'adapter input')
+console.log(kind, document, CONTRACT_PACK.fingerprint.value)
+```
+
+Contract pack v1 contains Draft 2020-12 JSON Schemas for Scenario v1, Evidence Report v5, and
+Compatibility Matrix v1; adapter protocol version, report statuses, official producer sources,
+capability identifiers, and compatibility policy; and a deterministic SHA-256 fingerprint over the
+canonical pack body. `createContractPack()` returns a detached copy while `CONTRACT_PACK` is deeply
+immutable.
+
+The schemas describe the portable envelope. `validateContractDocument()` additionally applies
+Scenario defaults and cross-field rules, report provenance checks, matrix count/status consistency,
+and automatic kind detection. Use `validate` for YAML Scenario input; `verify` intentionally accepts
+JSON contract documents so adapters and CI exchange an unambiguous representation.
+
 ## DSH plugin mode
 
 The package ships `cordis.patch.yml` and exports a normal Cordis plugin. Tool injection is inert
@@ -431,6 +469,8 @@ Wildcard faults require `allowWildcard: true`; report paths cannot escape `repor
 ## Commands
 
 ```text
+dsh-rel contracts [--output <contract-pack.json>]
+dsh-rel verify <document.json> [--kind <auto|scenario|report|matrix>]
 dsh-rel validate <scenario.yaml>
 dsh-rel run <scenario.yaml> [--output <report.json>] [--junit <report.xml>]
             [--html <report.html>] [--harness-version <version>]
@@ -449,7 +489,7 @@ Exit codes:
 | ---: | --- |
 | 0 | Scenario passed or validation succeeded |
 | 1 | Assertions or matrix evidence failed; with `--require-complete`, matrix coverage is incomplete |
-| 2 | Scenario validation error |
+| 2 | Scenario or machine-readable contract validation error |
 | 3 | CLI, process-launch, or runtime infrastructure error |
 
 ## Roadmap
@@ -458,8 +498,9 @@ Exit codes:
 - `0.2`: Replay LLM faults, isolated Headless runner, session audit, JUnit — complete
 - `0.3`: deliberate process kill/restart and interrupted-turn recovery across two boots — complete
 - `0.4`: nested-agent session graphs and side-effect/idempotency assertions — complete
-- `0.5`: cross-version compatibility matrix and HTML evidence timeline — current
-- `1.0`: stable scenario/report contracts and maintained ecosystem adapters
+- `0.5`: cross-version compatibility matrix and HTML evidence timeline — complete
+- `0.6`: fingerprinted contract pack, runtime contract verification, and adapter protocol — current
+- `1.0`: stable contracts and maintained ecosystem adapters
 
 ## Safety
 
