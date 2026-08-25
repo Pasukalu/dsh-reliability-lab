@@ -2,11 +2,99 @@ import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { dirname, resolve } from 'node:path'
 
-export async function writeJsonReport(file, report) {
+async function writeAtomic(file, content) {
   const target = resolve(file)
   await mkdir(dirname(target), { recursive: true })
   const temporary = `${target}.${randomUUID()}.tmp`
-  await writeFile(temporary, `${JSON.stringify(report, null, 2)}\n`, 'utf8')
+  await writeFile(temporary, content, 'utf8')
   await rename(temporary, target)
   return target
+}
+
+export async function writeJsonReport(file, report) {
+  return writeAtomic(file, `${JSON.stringify(report, null, 2)}\n`)
+}
+
+function cleanXml(value) {
+  return String(value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '\uFFFD')
+}
+
+function escapeXml(value) {
+  return cleanXml(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;')
+}
+
+function testcase(name, classname, durationSeconds, failure) {
+  const opening = `  <testcase name="${escapeXml(name)}" classname="${escapeXml(classname)}" time="${durationSeconds}">`
+  if (!failure) return `${opening}</testcase>`
+  return [
+    opening,
+    `    <failure message="${escapeXml(failure.message)}">${escapeXml(failure.detail)}</failure>`,
+    '  </testcase>',
+  ].join('\n')
+}
+
+/** Render one scenario report as dependency-free JUnit XML for CI systems. */
+export function reportToJUnit(report) {
+  const assertions = Array.isArray(report.assertions) ? report.assertions : []
+  const infrastructureErrors = Array.isArray(report.infrastructureErrors) ? report.infrastructureErrors : []
+  const classname = `dsh-reliability-lab.${report.source ?? 'scenario'}`
+  const durationSeconds = Math.max(0, Number(report.durationMs ?? 0) / 1000).toFixed(6)
+  const cases = assertions.map((assertion) => testcase(
+    `${assertion.index + 1}: ${assertion.type}`,
+    classname,
+    durationSeconds,
+    assertion.passed ? undefined : { message: assertion.message, detail: JSON.stringify(assertion, null, 2) },
+  ))
+  cases.push(...infrastructureErrors.map((error, index) => testcase(
+    `infrastructure ${index + 1}`,
+    classname,
+    durationSeconds,
+    { message: error.message ?? String(error), detail: JSON.stringify(error, null, 2) },
+  )))
+  if (cases.length === 0) {
+    cases.push(testcase(
+      'scenario execution',
+      classname,
+      durationSeconds,
+      report.status === 'passed'
+        ? undefined
+        : { message: 'scenario failed', detail: JSON.stringify(report.summary ?? {}, null, 2) },
+    ))
+  } else if (
+    report.status !== 'passed' &&
+    assertions.every((assertion) => assertion.passed) &&
+    infrastructureErrors.length === 0
+  ) {
+    cases.push(testcase(
+      'scenario execution',
+      classname,
+      durationSeconds,
+      { message: 'scenario failed outside assertions', detail: JSON.stringify(report.summary ?? {}, null, 2) },
+    ))
+  }
+
+  const failures = assertions.filter((assertion) => !assertion.passed).length
+    + infrastructureErrors.length
+    + (report.status !== 'passed' && assertions.every((assertion) => assertion.passed) && infrastructureErrors.length === 0 ? 1 : 0)
+  const stdout = report.process?.stdout ?? JSON.stringify(report.summary ?? {})
+  const stderr = report.process?.stderr ?? ''
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<testsuite name="${escapeXml(report.scenario?.name ?? 'scenario')}" tests="${cases.length}" failures="${failures}" errors="0" time="${durationSeconds}" timestamp="${escapeXml(report.startedAt ?? new Date(0).toISOString())}">`,
+    `  <properties><property name="schemaVersion" value="${escapeXml(report.schemaVersion ?? '')}"/><property name="source" value="${escapeXml(report.source ?? '')}"/></properties>`,
+    ...cases,
+    `  <system-out>${escapeXml(stdout)}</system-out>`,
+    `  <system-err>${escapeXml(stderr)}</system-err>`,
+    '</testsuite>',
+    '',
+  ].join('\n')
+}
+
+export async function writeJUnitReport(file, report) {
+  return writeAtomic(file, reportToJUnit(report))
 }

@@ -46,7 +46,9 @@ export class FaultController {
     this.callsByTool = new Map()
     this.errorResults = 0
     this.events = []
-    this.rules = scenario.faults.map((fault) => ({ fault, seen: 0, injected: false }))
+    this.rules = scenario.faults
+      .filter((fault) => fault.target === 'tool')
+      .map((fault) => ({ fault, seen: 0, injected: false }))
   }
 
   #event(kind, data) {

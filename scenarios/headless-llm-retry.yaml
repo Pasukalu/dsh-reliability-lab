@@ -1,0 +1,39 @@
+version: 1
+name: headless recovers after replayed LLM failure
+seed: 42
+
+faults:
+  - id: first-model-rate-limit
+    target: llm
+    occurrence: 1
+    effect:
+      type: throw
+      code: RATE_LIMIT
+      message: injected replay rate limit
+
+runtime:
+  mode: headless
+  task: Answer with the recorded replay response.
+  homeTemplate: ../.dsh-rel/headless-template
+  timeoutMs: 60000
+  permissionMode: read-only
+
+replay:
+  fixture: ./fixtures/replay-success.jsonl
+  mode: insert
+  provider: deepseek-official
+  model: deepseek-v4-flash
+
+assertions:
+  - type: replay.patchCount
+    count: 1
+  - type: process.exitCode
+    equals: 0
+  - type: session.sequenceContiguous
+    equals: true
+  - type: session.eventCount
+    eventType: llm/retry
+    equals: 1
+  - type: session.turnReasonCount
+    reason: completed
+    count: 1

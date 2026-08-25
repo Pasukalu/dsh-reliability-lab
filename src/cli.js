@@ -4,22 +4,31 @@ import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { loadScenario } from './scenario.js'
 import { runScenario } from './runner.js'
-import { writeJsonReport } from './report.js'
+import { writeJsonReport, writeJUnitReport } from './report.js'
 import { ScenarioValidationError } from './contracts.js'
+import { materializeReplayOverride, replayFaultCount } from './replay.js'
+import { inspectSessionFile } from './session-log.js'
 
-const VERSION = '0.1.0-alpha.0'
+const VERSION = '0.2.0-alpha.0'
 
 function help() {
   return `dsh-rel ${VERSION}
 
 Usage:
   dsh-rel validate <scenario.yaml>
-  dsh-rel run <scenario.yaml> [--output <report.json>] [--no-write]
+  dsh-rel run <scenario.yaml> [--output <report.json>] [--junit <report.xml>]
+              [--run-root <empty-directory>] [--no-write]
+  dsh-rel replay-override <scenario.yaml> [--output <replay.override.json>]
+  dsh-rel inspect-session <session.jsonl> [--output <inspection.json>]
   dsh-rel --version
 
 Commands:
   validate   Parse and validate a Scenario v1 document.
-  run        Execute the scenario's keyless offline fixture.
+  run        Execute an offline fixture or isolated DSH Headless scenario.
+  replay-override
+             Materialize an official dsh-llm-replay sidecar.
+  inspect-session
+             Audit an uncompressed, unpacked DSH session JSONL artifact.
 `
 }
 
@@ -48,8 +57,24 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   const [command, file] = argv
-  if (!['validate', 'run'].includes(command)) throw new Error(`unknown command ${JSON.stringify(command)}`)
+  if (!['validate', 'run', 'replay-override', 'inspect-session'].includes(command)) {
+    throw new Error(`unknown command ${JSON.stringify(command)}`)
+  }
   if (!file || file.startsWith('--')) throw new Error(`${command} requires a scenario file`)
+
+  if (command === 'inspect-session') {
+    const inspection = await inspectSessionFile(resolve(file))
+    const outputFile = option(argv, '--output')
+    if (outputFile) {
+      const target = await writeJsonReport(outputFile, inspection)
+      console.log(`inspection=${target}`)
+    } else {
+      console.log(JSON.stringify(inspection, null, 2))
+    }
+    return inspection.sequenceContiguous && inspection.openTurnCount === 0 && inspection.structuralViolations.length === 0
+      ? 0
+      : 1
+  }
 
   const scenarioFile = resolve(file)
   const scenario = await loadScenario(scenarioFile)
@@ -58,7 +83,29 @@ export async function main(argv = process.argv.slice(2)) {
     return 0
   }
 
-  const report = await runScenario(scenario, { source: scenarioFile })
+  if (command === 'replay-override') {
+    const replay = await materializeReplayOverride(scenario, { source: scenarioFile })
+    const outputFile = option(argv, '--output') ?? join(
+      process.cwd(),
+      '.dsh-rel',
+      'replay',
+      `${slug(scenario.name)}.override.json`,
+    )
+    const target = await writeJsonReport(outputFile, replay)
+    console.log(`replay=${target}`)
+    console.log(`injectedEntries=${replayFaultCount(replay)}`)
+    return 0
+  }
+
+  const runRoot = scenario.runtime?.mode === 'headless'
+    ? option(argv, '--run-root') ?? join(
+      process.cwd(),
+      '.dsh-rel',
+      'runs',
+      `${slug(scenario.name)}-${Date.now()}-${process.pid}`,
+    )
+    : undefined
+  const report = await runScenario(scenario, { source: scenarioFile, runRoot })
   let output
   if (!argv.includes('--no-write')) {
     output = option(argv, '--output') ?? join(
@@ -69,14 +116,26 @@ export async function main(argv = process.argv.slice(2)) {
     )
     output = await writeJsonReport(output, report)
   }
+  const junitFile = option(argv, '--junit')
+  const junit = junitFile ? await writeJUnitReport(junitFile, report) : undefined
 
   const result = report.status === 'passed' ? 'PASS' : 'FAIL'
   console.log(`${result} ${scenario.name}`)
-  console.log(
-    `calls=${report.summary.calls} faults=${report.summary.injectedFaults} ` +
-    `errors=${report.summary.errorResults} failedAssertions=${report.summary.failedAssertions}`,
-  )
+  if (report.source === 'dsh-headless') {
+    console.log(
+      `exit=${String(report.process.exitCode)} sessions=${report.summary.sessions} ` +
+      `events=${report.summary.events} replayFaults=${report.summary.replayFaults} ` +
+      `failedAssertions=${report.summary.failedAssertions}`,
+    )
+    console.log(`runRoot=${report.artifacts.runRoot}`)
+  } else {
+    console.log(
+      `calls=${report.summary.calls} faults=${report.summary.injectedFaults} ` +
+      `errors=${report.summary.errorResults} failedAssertions=${report.summary.failedAssertions}`,
+    )
+  }
   if (output) console.log(`report=${output}`)
+  if (junit) console.log(`junit=${junit}`)
   return report.status === 'passed' ? 0 : 1
 }
 

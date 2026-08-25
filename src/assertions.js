@@ -16,10 +16,28 @@ export function evaluateAssertions(assertions, facts) {
     let actual
     if (assertion.type === 'fault.injected') {
       actual = facts.injectedFaults.length
+    } else if (assertion.type === 'replay.patchCount') {
+      actual = facts.replayPatchCount ?? 0
     } else if (assertion.type === 'tool.callCount') {
       actual = facts.callsByTool[assertion.tool] ?? 0
     } else if (assertion.type === 'result.errorCount') {
       actual = facts.errorCount
+    } else if (assertion.type === 'process.exitCode') {
+      actual = facts.process?.exitCode ?? null
+    } else if (assertion.type === 'process.timedOut') {
+      actual = facts.process?.timedOut ?? false
+    } else if (assertion.type === 'session.count') {
+      actual = facts.sessions?.count ?? 0
+    } else if (assertion.type === 'session.sequenceContiguous') {
+      actual = facts.sessions?.sequenceContiguous ?? true
+    } else if (assertion.type === 'session.openTurnCount') {
+      actual = facts.sessions?.openTurnCount ?? 0
+    } else if (assertion.type === 'session.interruptedTurnCount') {
+      actual = facts.sessions?.interruptedTurnCount ?? 0
+    } else if (assertion.type === 'session.turnReasonCount') {
+      actual = facts.sessions?.turnReasons?.[assertion.reason] ?? 0
+    } else if (assertion.type === 'session.eventCount') {
+      actual = facts.sessions?.eventTypes?.[assertion.eventType] ?? 0
     } else {
       return {
         index,
@@ -32,6 +50,7 @@ export function evaluateAssertions(assertions, facts) {
     }
 
     const checked = comparison(assertion, actual)
+    const renderedActual = typeof actual === 'string' ? JSON.stringify(actual) : String(actual)
     return {
       index,
       type: assertion.type,
@@ -40,7 +59,7 @@ export function evaluateAssertions(assertions, facts) {
       actual,
       message: checked.passed
         ? `${assertion.type} passed`
-        : `${assertion.type} expected ${checked.expected}, received ${actual}`,
+        : `${assertion.type} expected ${checked.expected}, received ${renderedActual}`,
     }
   })
 }

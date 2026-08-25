@@ -40,3 +40,38 @@ test('reports all important validation errors together', () => {
     },
   )
 })
+
+test('normalizes the Headless and Replay defaults for LLM faults', () => {
+  const scenario = parseScenario(JSON.stringify({
+    version: 1,
+    name: 'llm hang',
+    faults: [{ target: 'llm', effect: { type: 'hang' } }],
+    runtime: { mode: 'headless', task: 'wait' },
+    replay: { fixture: './session.jsonl' },
+  }))
+
+  assert.equal(scenario.runtime.command, 'dsh')
+  assert.equal(scenario.runtime.profile, 'headless')
+  assert.equal(scenario.runtime.permissionMode, 'workspace-write')
+  assert.equal(scenario.replay.mode, 'insert')
+  assert.equal(scenario.replay.provider, 'deepseek-official')
+})
+
+test('rejects duplicate LLM call slots and unsafe hang marker paths', () => {
+  assert.throws(
+    () => parseScenario(JSON.stringify({
+      version: 1,
+      name: 'unsafe replay',
+      faults: [
+        { target: 'llm', occurrence: 1, effect: { type: 'hang', readyFile: '../outside' } },
+        { target: 'llm', occurrence: 1, effect: { type: 'throw' } },
+      ],
+    })),
+    (error) => {
+      assert.ok(error instanceof ScenarioValidationError)
+      assert.match(error.message, /safe relative path/)
+      assert.match(error.message, /duplicates LLM occurrence 1/)
+      return true
+    },
+  )
+})

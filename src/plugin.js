@@ -76,7 +76,7 @@ export function apply(ctx, config = {}) {
     throw new Error('maxDelayMs must be an integer from 0 to 30000')
   }
 
-  for (const fault of scenario.faults) {
+  for (const fault of scenario.faults.filter((candidate) => candidate.target === 'tool')) {
     if (fault.tool === '*' && config.allowWildcard !== true) {
       throw new Error('wildcard tool faults require allowWildcard: true')
     }

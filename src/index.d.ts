@@ -4,12 +4,31 @@ export interface ToolFaultEffect {
   message?: string
 }
 
+export interface LlmThrowEffect {
+  type: 'throw'
+  message?: string
+  code?: string
+  chunks?: Array<Record<string, unknown> & { type: string }>
+}
+
+export interface LlmHangEffect {
+  type: 'hang'
+  readyFile?: string
+}
+
 export interface ToolFault {
   id: string
   target: 'tool'
   tool: string
   occurrence: number
   effect: ToolFaultEffect
+}
+
+export interface LlmFault {
+  id: string
+  target: 'llm'
+  occurrence: number
+  effect: LlmThrowEffect | LlmHangEffect
 }
 
 export interface FixtureCall {
@@ -19,13 +38,48 @@ export interface FixtureCall {
   throwMessage?: string
 }
 
+export interface HeadlessRuntime {
+  mode: 'headless'
+  task: string
+  command: string
+  commandArgs: string[]
+  launcherArgs: string[]
+  profile: string
+  timeoutMs: number
+  killGraceMs: number
+  maxOutputBytes: number
+  permissionMode: 'read-only' | 'workspace-write'
+  homeTemplate?: string
+  workspaceTemplate?: string
+  env: Record<string, string>
+}
+
+export interface ReplayConfig {
+  fixture: string
+  mode: 'insert' | 'patch'
+  provider: string
+  model: string
+  paceMs: number
+}
+
 export interface ScenarioV1 {
   version: 1
   name: string
   seed: number
-  faults: ToolFault[]
+  faults: Array<ToolFault | LlmFault>
   fixture?: { calls: FixtureCall[] }
+  runtime?: HeadlessRuntime
+  replay?: ReplayConfig
   assertions: Array<Record<string, unknown> & { type: string }>
+}
+
+export type ReplayEntry =
+  | { kind: 'chunks'; chunks: Array<Record<string, unknown> & { type: string }> }
+  | { kind: 'throw'; chunks: Array<Record<string, unknown> & { type: string }>; message: string; code: string }
+  | { kind: 'hang'; readyFile?: string }
+
+export type ReplayOverride = ReplayEntry[] | {
+  patches: Array<{ at: number; entry: ReplayEntry }>
 }
 
 export interface ReliabilityPluginConfig {
@@ -39,6 +93,19 @@ export interface ReliabilityPluginConfig {
   allowTools?: string[]
 }
 
+export interface ProcessResult {
+  command: string
+  args: string[]
+  exitCode: number | null
+  signal: string | null
+  timedOut: boolean
+  outputLimitExceeded: boolean
+  stdout: string
+  stderr: string
+  capturedBytes: number
+  durationMs: number
+}
+
 export const name: 'dsh-reliability-lab'
 export const inject: readonly ['tools']
 export function apply(ctx: unknown, config?: ReliabilityPluginConfig): void
@@ -46,11 +113,61 @@ export function validateScenario(input: unknown, source?: string): ScenarioV1
 export function parseScenario(text: string, source?: string): ScenarioV1
 export function loadScenario(file: string): Promise<ScenarioV1>
 export function loadScenarioSync(file: string): ScenarioV1
-export function runScenario(scenario: unknown, options?: { source?: string }): Promise<Record<string, unknown>>
+export function runScenario(
+  scenario: unknown,
+  options?: { source?: string; runRoot?: string },
+): Promise<Record<string, unknown>>
+export function runHeadlessScenario(
+  scenario: unknown,
+  options?: { source?: string; runRoot?: string },
+): Promise<Record<string, unknown>>
+export function runBoundedProcess(
+  command: string,
+  args: string[],
+  options: {
+    cwd: string
+    env: Record<string, string | undefined>
+    timeoutMs: number
+    killGraceMs: number
+    maxOutputBytes: number
+  },
+): Promise<ProcessResult>
+export function buildHeadlessPatch(options: Record<string, unknown>): string
 export function writeJsonReport(file: string, report: unknown): Promise<string>
+export function reportToJUnit(report: Record<string, unknown>): string
+export function writeJUnitReport(file: string, report: Record<string, unknown>): Promise<string>
+export function buildReplayOverride(
+  scenario: unknown,
+  options?: { source?: string; mode?: 'insert' | 'patch'; derivedEntries?: ReplayEntry[]; readyRoot?: string },
+): ReplayOverride
+export function materializeReplayOverride(
+  scenario: unknown,
+  options?: { source?: string; mode?: 'insert' | 'patch'; readyRoot?: string },
+): Promise<ReplayOverride>
+export function replayFaultCount(override: ReplayOverride): number
+export function replayRetryableCodes(scenario: unknown): string[]
+export const LLM_THROW_CODE: 'RELIABILITY_INJECTED_LLM_THROW'
+export function parseSessionJsonl(text: string, source?: string, options?: { allowProjected?: boolean }): {
+  header: Record<string, unknown>
+  events: Array<Record<string, unknown>>
+}
+export function analyzeSessionLog(input: string | Record<string, unknown>, source?: string): Record<string, unknown>
+export function inspectSessionFile(file: string): Promise<Record<string, unknown>>
+export function inspectSessionRoot(root: string): Promise<Record<string, unknown>>
+export function findSessionLogs(root: string): Promise<string[]>
+export function deriveReplayEntries(input: string | Record<string, unknown>, source?: string): ReplayEntry[]
 
 export class ScenarioValidationError extends Error {
   issues: string[]
+}
+
+export class SessionLogError extends Error {
+  source: string
+}
+
+export class ProcessLaunchError extends Error {
+  command: string
+  cause: unknown
 }
 
 export class InjectedFaultError extends Error {
@@ -67,4 +184,4 @@ export class FaultController {
 export function createFaultController(scenario: ScenarioV1): FaultController
 export const faultCodes: Readonly<{ timeout: string; throw: string }>
 export const SCENARIO_VERSION: 1
-export const REPORT_VERSION: 1
+export const REPORT_VERSION: 2

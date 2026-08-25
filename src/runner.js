@@ -1,6 +1,7 @@
 import { REPORT_VERSION, validateScenario } from './contracts.js'
 import { evaluateAssertions } from './assertions.js'
 import { createFaultController, faultCodes } from './fault-controller.js'
+import { runHeadlessScenario } from './headless-runner.js'
 
 function textResult(text, isError = false, code) {
   const result = {
@@ -34,6 +35,9 @@ function thrownResult(error) {
 /** Run a deterministic, keyless Scenario v1 fixture through the fault controller. */
 export async function runScenario(input, options = {}) {
   const scenario = validateScenario(input, options.source ?? 'scenario')
+  if (scenario.runtime?.mode === 'headless') {
+    return runHeadlessScenario(scenario, options)
+  }
   if (!scenario.fixture || !Array.isArray(scenario.fixture.calls)) {
     throw new Error('offline run requires fixture.calls; DSH-hosted runs use the plugin directly')
   }
@@ -65,6 +69,7 @@ export async function runScenario(input, options = {}) {
     callsByTool: snapshot.callsByTool,
     injectedFaults: snapshot.injectedFaults,
     errorCount: results.filter((item) => item.result.isError).length,
+    replayPatchCount: 0,
   }
   const assertions = evaluateAssertions(scenario.assertions, facts)
   const passed = assertions.every((assertion) => assertion.passed)
