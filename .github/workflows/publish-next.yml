@@ -108,6 +108,7 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - run: corepack enable
+      - run: npm install --global npm@11.5.1
       - name: Validate publication intent
         shell: bash
         env:
@@ -122,4 +123,6 @@ jobs:
       - run: node scripts/check-syntax.mjs
       - run: node --test
       - run: node scripts/build.mjs
-      - run: npm publish --tag next --provenance
+      - run: npm publish --tag next --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -35,17 +35,23 @@ jobs:
           git archive --format=zip --prefix="dsh-reliability-lab-v${package_version}/" --output="$source_archive" HEAD
           npm pack --ignore-scripts
           sha256sum "$source_archive" "dsh-reliability-lab-${package_version}.tgz" > SHA256SUMS.txt
-      - name: Create GitHub release
+      - name: Publish GitHub release artifacts
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           package_version="$(node -p "require('./package.json').version")"
+          release_assets=(
+            "dsh-reliability-lab-v${package_version}.zip"
+            "dsh-reliability-lab-${package_version}.tgz"
+            SHA256SUMS.txt
+          )
           release_flags=(--verify-tag --generate-notes --title "$GITHUB_REF_NAME")
           if [[ "$package_version" == *-* ]]; then
             release_flags+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" "${release_flags[@]}" \
-            "dsh-reliability-lab-v${package_version}.zip" \
-            "dsh-reliability-lab-${package_version}.tgz" \
-            SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${release_assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${release_flags[@]}" "${release_assets[@]}"
+          fi
