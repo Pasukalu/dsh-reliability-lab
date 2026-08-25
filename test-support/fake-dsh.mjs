@@ -1,5 +1,7 @@
 import { appendFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { REPORT_VERSION } from '../src/contracts.js'
+import { reportEnvironment } from '../src/version.js'
 
 const phase = process.env.DSH_REL_PHASE ?? 'headless'
 const sessionRoot = process.env.DSH_REL_SESSION_ROOT
@@ -96,10 +98,11 @@ async function recoverSessions() {
     if (closers.length > 0) await appendFile(file, jsonl(closers), 'utf8')
   }
   const report = {
-    schemaVersion: 4,
+    schemaVersion: REPORT_VERSION,
     source: 'dsh-recovery-probe',
     generatedAt: new Date().toISOString(),
     status: files.length > 0 ? 'passed' : 'failed',
+    environment: reportEnvironment(),
     summary: { listed: files.length, loaded: files.length, interruptedTurns, errors: files.length > 0 ? 0 : 1 },
     sessions: files.map(() => ({ id: 'session-fake' })),
     errors: files.length > 0 ? [] : [{ message: 'no fake sessions' }],

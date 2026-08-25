@@ -1,5 +1,5 @@
 export const SCENARIO_VERSION = 1
-export const REPORT_VERSION = 4
+export const REPORT_VERSION = 5
 
 const assertionTypes = new Set([
   'fault.injected',
@@ -280,6 +280,14 @@ export function validateScenario(input, source = 'scenario') {
   }
   if (typeof scenario.name !== 'string' || scenario.name.trim() === '') {
     issues.push('name must be a non-empty string')
+  }
+  if (
+    scenario.harnessVersion !== undefined &&
+    (typeof scenario.harnessVersion !== 'string' || scenario.harnessVersion.trim() === '')
+  ) {
+    issues.push('harnessVersion must be a non-empty string when provided')
+  } else if (scenario.harnessVersion !== undefined) {
+    scenario.harnessVersion = scenario.harnessVersion.trim()
   }
   if (scenario.seed === undefined) scenario.seed = 1
   if (!Number.isInteger(scenario.seed) || scenario.seed < 0) {

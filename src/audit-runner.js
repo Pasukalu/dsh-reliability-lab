@@ -3,6 +3,7 @@ import { evaluateAssertions } from './assertions.js'
 import { REPORT_VERSION, validateScenario } from './contracts.js'
 import { resolveScenarioFile } from './replay.js'
 import { inspectSessionRoot } from './session-log.js'
+import { reportEnvironment, resolveHarnessVersion } from './version.js'
 
 function effectiveAuditAssertions(scenario) {
   const assertions = structuredClone(scenario.assertions)
@@ -34,6 +35,7 @@ function collectInfrastructureErrors(sessions) {
 export async function runSessionAuditScenario(input, options = {}) {
   const source = options.source ?? 'scenario'
   const scenario = validateScenario(input, source)
+  const harnessVersion = resolveHarnessVersion(scenario.harnessVersion, options.harnessVersion)
   if (scenario.audit === undefined) throw new Error('session audit requires audit.sessionRoot')
 
   const startedAt = new Date()
@@ -60,6 +62,7 @@ export async function runSessionAuditScenario(input, options = {}) {
     startedAt: startedAt.toISOString(),
     finishedAt: finishedAt.toISOString(),
     durationMs: Math.round((performance.now() - monotonicStart) * 1000) / 1000,
+    environment: reportEnvironment(harnessVersion),
     summary: {
       sessions: sessions.count,
       parsedSessions: sessions.parsedCount,

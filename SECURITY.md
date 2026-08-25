@@ -31,9 +31,16 @@ infrastructure, not as a production enhancement.
 - The child inherits the caller's remaining environment so real-provider scenarios can resolve
   credentials. Prefer Replay mode for CI, and launch from a scrubbed environment when credentials
   are unnecessary.
-- JSON and JUnit evidence can contain the task text, child stdout/stderr, tool names, call IDs,
+- JSON, JUnit, and HTML evidence can contain the task text, child stdout/stderr, tool names, call IDs,
   hashed idempotency keys, error messages, and local artifact paths. Apply the same retention and
   access controls as session logs.
+- HTML output is self-contained, script-free, and ships a restrictive Content Security Policy.
+  Its visual timeline omits event payloads, but the default expandable raw-JSON section preserves
+  the complete input report. Generate through the JavaScript API with `includeRawJson: false` when
+  reviewers should receive only the projected evidence views.
+- `harnessVersion` and `--harness-version` are user-declared evidence labels. They do not inspect the
+  installed package or checkout. A false label produces a false matrix attribution; pin the tested
+  dependency independently and retain the lockfile or build provenance with CI artifacts.
 - Treat `runtime.homeTemplate` as executable dependency state. Build it only from packages and local
   checkouts you trust; `dsh plugin add` can run package lifecycle scripts.
 - Use an isolated DSH profile and disposable workspace for every experiment. A supplied

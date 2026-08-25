@@ -90,10 +90,20 @@ export function reportToJUnit(report) {
   const stderr = phaseProcesses.length > 0
     ? phaseProcesses.map((processResult) => processResult.stderr ?? '').join('')
     : report.process?.stderr ?? ''
+  const properties = {
+    schemaVersion: report.schemaVersion ?? '',
+    source: report.source ?? '',
+    producerVersion: report.environment?.producerVersion ?? '',
+    harnessVersion: report.environment?.harnessVersion ?? '',
+    harnessVersionSource: report.environment?.harnessVersionSource ?? '',
+    nodeVersion: report.environment?.nodeVersion ?? '',
+    platform: report.environment?.platform ?? '',
+    arch: report.environment?.arch ?? '',
+  }
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<testsuite name="${escapeXml(report.scenario?.name ?? 'scenario')}" tests="${cases.length}" failures="${failures}" errors="0" time="${durationSeconds}" timestamp="${escapeXml(report.startedAt ?? new Date(0).toISOString())}">`,
-    `  <properties><property name="schemaVersion" value="${escapeXml(report.schemaVersion ?? '')}"/><property name="source" value="${escapeXml(report.source ?? '')}"/></properties>`,
+    `  <properties>${Object.entries(properties).map(([name, value]) => `<property name="${escapeXml(name)}" value="${escapeXml(value)}"/>`).join('')}</properties>`,
     ...cases,
     `  <system-out>${escapeXml(stdout)}</system-out>`,
     `  <system-err>${escapeXml(stderr)}</system-err>`,

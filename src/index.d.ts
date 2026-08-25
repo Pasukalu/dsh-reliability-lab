@@ -87,6 +87,7 @@ export interface ScenarioV1 {
   version: 1
   name: string
   seed: number
+  harnessVersion?: string
   faults: Array<ToolFault | LlmFault>
   fixture?: { calls: FixtureCall[] }
   runtime?: HeadlessRuntime | CrashRecoveryRuntime
@@ -94,6 +95,101 @@ export interface ScenarioV1 {
   audit?: SessionAuditConfig
   sideEffects?: SideEffectRule[]
   assertions: Array<Record<string, unknown> & { type: string }>
+}
+
+export interface EvidenceEnvironment {
+  producer: 'dsh-reliability-lab'
+  producerVersion: string
+  harnessVersion: string
+  harnessVersionSource: 'declared' | 'environment' | 'unknown'
+  nodeVersion: string
+  platform: string
+  arch: string
+}
+
+export interface SessionEventTimelineRow {
+  index: number
+  sessionId: string
+  sessionOrigin: 'subagent' | 'root-or-fork'
+  delegationDepth: number | null
+  file: string
+  seq: number
+  time: number | null
+  type: string
+  turn: number | null
+  step: number | null
+  relativeTimeMs: number | null
+}
+
+export interface CompatibilityEvidence {
+  index: number
+  reportFile: string | null
+  reportSchemaVersion: number | null
+  producer: string
+  producerVersion: string
+  harnessVersion: string
+  harnessVersionSource: string
+  nodeVersion: string
+  platform: string
+  arch: string
+  source: string
+  scenario: string
+  status: 'passed' | 'failed' | 'unknown'
+  failedAssertions: number | null
+  infrastructureErrors: number | null
+  capabilities: string[]
+}
+
+export interface CompatibilityMatrixCell {
+  scenario: string
+  status: 'passed' | 'failed' | 'mixed' | 'missing'
+  reportCount: number
+  sources: string[]
+  capabilities: string[]
+  evidence: Array<Pick<
+    CompatibilityEvidence,
+    'index' | 'reportFile' | 'status' | 'reportSchemaVersion' | 'failedAssertions' | 'infrastructureErrors'
+  >>
+}
+
+export interface CompatibilityLane {
+  id: string
+  harnessVersion: string
+  harnessVersionSource: string
+  harnessVersionSources: string[]
+  attributionIssues: Array<'harness-version' | 'harness-version-source' | 'producer' | 'producer-version'>
+  nodeVersion: string
+  platform: string
+  arch: string
+  status: 'passed' | 'failed' | 'partial' | 'unattributed'
+  verified: boolean
+  reportCount: number
+  capabilities: string[]
+  cells: CompatibilityMatrixCell[]
+}
+
+export interface CompatibilityMatrix {
+  matrixVersion: 1
+  source: 'dsh-reliability-compatibility-matrix'
+  generatedAt: string
+  status: 'passed' | 'failed' | 'incomplete'
+  summary: {
+    reports: number
+    scenarios: number
+    lanes: number
+    verifiedLanes: number
+    failedLanes: number
+    partialLanes: number
+    unattributedLanes: number
+  }
+  scenarios: string[]
+  lanes: CompatibilityLane[]
+  evidence: CompatibilityEvidence[]
+}
+
+export interface HtmlReportOptions {
+  includeRawJson?: boolean
+  maxTimelineEvents?: number
 }
 
 export interface SessionGraphAnalysis {
@@ -194,19 +290,19 @@ export function loadScenario(file: string): Promise<ScenarioV1>
 export function loadScenarioSync(file: string): ScenarioV1
 export function runScenario(
   scenario: unknown,
-  options?: { source?: string; runRoot?: string },
+  options?: { source?: string; runRoot?: string; harnessVersion?: string },
 ): Promise<Record<string, unknown>>
 export function runSessionAuditScenario(
   scenario: unknown,
-  options?: { source?: string },
+  options?: { source?: string; harnessVersion?: string },
 ): Promise<Record<string, unknown>>
 export function runHeadlessScenario(
   scenario: unknown,
-  options?: { source?: string; runRoot?: string },
+  options?: { source?: string; runRoot?: string; harnessVersion?: string },
 ): Promise<Record<string, unknown>>
 export function runCrashRecoveryScenario(
   scenario: unknown,
-  options?: { source?: string; runRoot?: string },
+  options?: { source?: string; runRoot?: string; harnessVersion?: string },
 ): Promise<Record<string, unknown>>
 export function runBoundedProcess(
   command: string,
@@ -239,6 +335,20 @@ export interface RecoveryProbeConfig {
 export function writeJsonReport(file: string, report: unknown): Promise<string>
 export function reportToJUnit(report: Record<string, unknown>): string
 export function writeJUnitReport(file: string, report: Record<string, unknown>): Promise<string>
+export function reportToHtml(report: Record<string, unknown>, options?: HtmlReportOptions): string
+export function compatibilityMatrixToHtml(matrix: CompatibilityMatrix, options?: HtmlReportOptions): string
+export function writeHtmlReport(file: string, html: string): Promise<string>
+export function buildCompatibilityMatrix(
+  reports: Array<Record<string, unknown>>,
+  options?: { reportFiles?: string[]; generatedAt?: string },
+): CompatibilityMatrix
+export const COMPATIBILITY_MATRIX_VERSION: 1
+export const PACKAGE_VERSION: '0.5.0-alpha.0'
+export function reportEnvironment(declaredHarnessVersion?: string): EvidenceEnvironment
+export function resolveHarnessVersion(
+  scenarioVersion?: string,
+  overrideVersion?: string,
+): string | undefined
 export function buildReplayOverride(
   scenario: unknown,
   options?: { source?: string; mode?: 'insert' | 'patch'; derivedEntries?: ReplayEntry[]; readyRoot?: string },
@@ -261,6 +371,18 @@ export function inspectSessionRoot(
   options?: { sideEffects?: SideEffectRule[] },
 ): Promise<Record<string, unknown>>
 export function findSessionLogs(root: string): Promise<string[]>
+export function buildSessionEventTimeline(
+  sessions: Array<{
+    file: string
+    header?: { id?: unknown; origin?: unknown; delegationDepth?: unknown }
+    events: Array<{
+      seq: number
+      time?: number
+      type: string
+      data?: { turn?: unknown; step?: unknown; [key: string]: unknown }
+    }>
+  }>,
+): SessionEventTimelineRow[]
 export function deriveReplayEntries(input: string | Record<string, unknown>, source?: string): ReplayEntry[]
 export function analyzeSessionGraph(
   sessions: Array<{ file: string; header?: Record<string, unknown> }>,
@@ -301,4 +423,4 @@ export class FaultController {
 export function createFaultController(scenario: ScenarioV1): FaultController
 export const faultCodes: Readonly<{ timeout: string; throw: string }>
 export const SCENARIO_VERSION: 1
-export const REPORT_VERSION: 4
+export const REPORT_VERSION: 5

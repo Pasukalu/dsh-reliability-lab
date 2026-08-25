@@ -14,6 +14,7 @@ import {
 } from './replay.js'
 import { inspectSessionRoot } from './session-log.js'
 import { writeJsonReport } from './report.js'
+import { reportEnvironment, resolveHarnessVersion } from './version.js'
 
 export class ProcessLaunchError extends Error {
   constructor(command, error) {
@@ -420,6 +421,8 @@ function collectSessionInfrastructureErrors(target, sessions, phase) {
 export async function runHeadlessScenario(input, options = {}) {
   const source = options.source ?? 'scenario'
   const scenario = validateScenario(input, source)
+  const harnessVersion = resolveHarnessVersion(scenario.harnessVersion, options.harnessVersion)
+  const evidenceEnvironment = reportEnvironment(harnessVersion)
   if (scenario.runtime?.mode !== 'headless') throw new Error('headless run requires runtime.mode: headless')
 
   const startedAt = new Date()
@@ -463,6 +466,10 @@ export async function runHeadlessScenario(input, options = {}) {
     ...(replay
       ? { DSH_SNAPSHOT_FILE: replay.fixture, DSH_SNAPSHOT_OVERRIDE: replay.overrideFile }
       : {}),
+  }
+  delete env.DSH_REL_HARNESS_VERSION
+  if (evidenceEnvironment.harnessVersion !== 'unknown') {
+    env.DSH_REL_HARNESS_VERSION = evidenceEnvironment.harnessVersion
   }
   const processResult = await runBoundedProcess(scenario.runtime.command, args, {
     cwd: workspace,
@@ -511,6 +518,7 @@ export async function runHeadlessScenario(input, options = {}) {
     startedAt: startedAt.toISOString(),
     finishedAt: finishedAt.toISOString(),
     durationMs: Math.round((performance.now() - monotonicStart) * 1000) / 1000,
+    environment: evidenceEnvironment,
     summary: {
       sessions: sessions.count,
       events: sessions.eventCount,
@@ -546,6 +554,8 @@ export async function runHeadlessScenario(input, options = {}) {
 export async function runCrashRecoveryScenario(input, options = {}) {
   const source = options.source ?? 'scenario'
   const scenario = validateScenario(input, source)
+  const harnessVersion = resolveHarnessVersion(scenario.harnessVersion, options.harnessVersion)
+  const evidenceEnvironment = reportEnvironment(harnessVersion)
   if (scenario.runtime?.mode !== 'crash-recovery') {
     throw new Error('crash recovery run requires runtime.mode: crash-recovery')
   }
@@ -592,6 +602,10 @@ export async function runCrashRecoveryScenario(input, options = {}) {
     DSH_TELEMETRY_DISABLED: '1',
     DSH_REL_RUN_ROOT: runRoot,
     DSH_REL_SESSION_ROOT: sessionRoot,
+  }
+  delete commonEnv.DSH_REL_HARNESS_VERSION
+  if (evidenceEnvironment.harnessVersion !== 'unknown') {
+    commonEnv.DSH_REL_HARNESS_VERSION = evidenceEnvironment.harnessVersion
   }
   const crashProcess = await runBoundedProcess(scenario.runtime.command, crashArgs, {
     cwd: workspace,
@@ -680,6 +694,7 @@ export async function runCrashRecoveryScenario(input, options = {}) {
     startedAt: startedAt.toISOString(),
     finishedAt: finishedAt.toISOString(),
     durationMs: Math.round((performance.now() - monotonicStart) * 1000) / 1000,
+    environment: evidenceEnvironment,
     summary: {
       crashReadyObserved: crashProcess.readyObserved,
       crashOpenTurns: crashSessions.openTurnCount,

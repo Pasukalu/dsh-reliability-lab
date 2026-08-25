@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { createFaultController } from './fault-controller.js'
 import { parseScenario } from './scenario.js'
 import { REPORT_VERSION, validateScenario } from './contracts.js'
+import { reportEnvironment } from './version.js'
 
 export const name = 'dsh-reliability-lab'
 export const inject = ['tools']
@@ -51,6 +52,9 @@ function writeSnapshot(target, scenario, snapshot) {
     generatedAt: new Date().toISOString(),
     scenario: { name: scenario.name, version: scenario.version, seed: scenario.seed },
     status: 'running',
+    environment: process.env.DSH_REL_HARNESS_VERSION === undefined
+      ? reportEnvironment(scenario.harnessVersion)
+      : reportEnvironment(),
     summary: {
       calls: Object.values(snapshot.callsByTool).reduce((sum, count) => sum + count, 0),
       injectedFaults: snapshot.injectedFaults.length,

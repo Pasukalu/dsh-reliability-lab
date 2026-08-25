@@ -20,6 +20,9 @@ export {
 } from './recovery-probe.js'
 export { evaluateAssertions } from './assertions.js'
 export { writeJsonReport, writeJUnitReport, reportToJUnit } from './report.js'
+export { reportToHtml, compatibilityMatrixToHtml, writeHtmlReport } from './html-report.js'
+export { buildCompatibilityMatrix, COMPATIBILITY_MATRIX_VERSION } from './compatibility.js'
+export { PACKAGE_VERSION, reportEnvironment, resolveHarnessVersion } from './version.js'
 export {
   buildReplayOverride,
   materializeReplayOverride,
@@ -33,6 +36,7 @@ export {
   inspectSessionFile,
   inspectSessionRoot,
   findSessionLogs,
+  buildSessionEventTimeline,
   deriveReplayEntries,
   SessionLogError,
 } from './session-log.js'

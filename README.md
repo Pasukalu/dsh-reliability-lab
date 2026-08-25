@@ -3,11 +3,11 @@
 Deterministic fault injection, Replay LLM testing, and durable-session assertions for
 DeepSeek Harness agents.
 
-> Status: `0.4.0-alpha.0`. Offline tool fixtures, the opt-in Cordis wrapper, official
+> Status: `0.5.0-alpha.0`. Offline tool fixtures, the opt-in Cordis wrapper, official
 > `@deepseek-ai/dsh-llm-replay` sidecars, isolated `dsh --profile headless` orchestration,
 > deliberate process crash/restart, cold interrupted-turn recovery, session JSONL auditing,
 > nested-agent graph validation, privacy-preserving side-effect ledgers, JSON evidence, and JUnit
-> XML are implemented.
+> XML, observed cross-version matrices, and self-contained HTML evidence timelines are implemented.
 
 ## Why this exists
 
@@ -21,6 +21,9 @@ Agent evaluations usually score answer quality. This project tests operational b
 - Did retries execute the same externally visible side effect more than once?
 - Can the same failure be reproduced without an API key in local runs and CI?
 - Can CI consume the result as both detailed JSON and standard JUnit XML?
+- Which exact Harness, Node, operating-system, architecture, and scenario combinations have direct
+  evidence—and which combinations remain untested?
+- Can a reviewer inspect durable event ordering without loading a raw session payload into a tool?
 
 ## Keyless offline quick start
 
@@ -28,7 +31,10 @@ The offline lane has no runtime dependencies and needs neither DSH nor an API ke
 
 ```sh
 node src/cli.js validate scenarios/tool-timeout.yaml
-node src/cli.js run scenarios/tool-timeout.yaml --junit .dsh-rel/tool-timeout.xml
+node src/cli.js run scenarios/tool-timeout.yaml \
+  --output .dsh-rel/tool-timeout.json \
+  --junit .dsh-rel/tool-timeout.xml \
+  --html .dsh-rel/tool-timeout.html
 node src/cli.js run scenarios/session-graph-idempotency.yaml --no-write
 node --test
 node scripts/build.mjs
@@ -58,14 +64,19 @@ unset DSH_HOME
 Then run the included keyless retry scenario:
 
 ```sh
+DSH_REL_TESTED_VERSION="record-the-exact-installed-version"
 node src/cli.js run scenarios/headless-llm-retry.yaml \
-  --junit .dsh-rel/headless-llm-retry.xml
+  --harness-version "$DSH_REL_TESTED_VERSION" \
+  --output .dsh-rel/headless-llm-retry.json \
+  --junit .dsh-rel/headless-llm-retry.xml \
+  --html .dsh-rel/headless-llm-retry.html
 ```
 
 Or run the two-boot crash-recovery scenario against the same prepared template:
 
 ```sh
 node src/cli.js run scenarios/crash-recovery.yaml \
+  --harness-version "$DSH_REL_TESTED_VERSION" \
   --junit .dsh-rel/crash-recovery.xml
 ```
 
@@ -90,6 +101,14 @@ the exact patch, normalized scenario, Replay override, DSH home, workspace, and 
 The current machine must provide `dsh` on `PATH`. Use `runtime.command` and `runtime.commandArgs`
 when testing another launcher build.
 
+`--harness-version` is an evidence label, not an auto-detected package version. The runner records
+its source as `declared`; `DSH_REL_HARNESS_VERSION` is the lower-priority CI environment fallback
+and is recorded as `environment`. If neither is present, the report says `unknown` and the matrix
+will not call that lane verified. Pin and independently record the package or checkout used by each
+CI lane. The upstream project is still a
+[developer preview](https://github.com/deepseek-ai/deepseek-harness), so this project intentionally
+does not hard-code a list of supposedly compatible releases.
+
 ## Scenario v1
 
 ### Tool failure
@@ -98,6 +117,7 @@ when testing another launcher build.
 version: 1
 name: recover after first tool timeout
 seed: 42
+harnessVersion: optional-exact-version-label
 
 faults:
   - id: first-write-timeout
@@ -329,6 +349,56 @@ Audit a standalone raw artifact with:
 node src/cli.js inspect-session path/to/session.jsonl
 ```
 
+## HTML evidence timeline
+
+Generate HTML during a run or from a saved JSON report:
+
+```sh
+node src/cli.js run scenarios/session-graph-idempotency.yaml \
+  --output .dsh-rel/session-audit.json \
+  --html .dsh-rel/session-audit.html
+node src/cli.js html .dsh-rel/session-audit.json \
+  --output .dsh-rel/session-audit-review.html
+```
+
+The output is one offline, script-free file with inline CSS and a restrictive Content Security
+Policy. It shows report/runtime metadata, assertions, process phases, session graph, side-effect
+ledgers, infrastructure errors, and a cross-session durable-event timeline. Timeline rows project
+only event type, sequence, time, session lineage, turn, and step—they do not copy event payloads.
+The final expandable raw-JSON section still contains everything already present in the report; use
+the library API `reportToHtml(report, { includeRawJson: false })` when that section is inappropriate.
+
+## Observed compatibility matrix
+
+Aggregate reports produced by separately pinned CI jobs:
+
+```sh
+node src/cli.js matrix evidence/rc5/*.json evidence/rc6/*.json \
+  --output .dsh-rel/compatibility/matrix.json \
+  --html .dsh-rel/compatibility/matrix.html \
+  --require-complete
+```
+
+A lane is the exact tuple `harnessVersion × nodeVersion × platform × arch`; scenario names become
+columns. Cells are `passed`, `failed`, `mixed`, or `missing`. A lane is:
+
+- `failed` when any supplied cell failed or has contradictory pass/fail evidence;
+- `partial` when at least one scenario column has no report for that lane;
+- `unattributed` when all columns pass but the Harness version, version source, report producer, or
+  producer version provenance is unknown;
+- `passed` only when every supplied scenario has passing, version-attributed evidence.
+
+`verified: true` therefore means complete passing coverage for exactly the supplied scenario set,
+not ecosystem-wide compatibility, automatic version detection, or proof about untested behavior.
+Missing cells remain missing and are never inferred from adjacent versions. The command exits `1`
+for failed lanes; `--require-complete` also makes partial and unattributed lanes fail CI.
+
+Report schema v5 adds the `environment` provenance block and the payload-free
+`sessions.eventTimeline` projection. The matrix reader can ingest older report objects, but reports
+without v5 environment metadata collapse into an `unknown` runtime lane and cannot become
+verified. Compatibility matrix documents use their own independently versioned schema, currently
+`matrixVersion: 1`.
+
 ## DSH plugin mode
 
 The package ships `cordis.patch.yml` and exports a normal Cordis plugin. Tool injection is inert
@@ -352,7 +422,11 @@ Wildcard faults require `allowWildcard: true`; report paths cannot escape `repor
 ```text
 dsh-rel validate <scenario.yaml>
 dsh-rel run <scenario.yaml> [--output <report.json>] [--junit <report.xml>]
+            [--html <report.html>] [--harness-version <version>]
             [--run-root <empty-directory>] [--no-write]
+dsh-rel html <report.json> [--output <report.html>]
+dsh-rel matrix <report.json>... [--output <matrix.json>] [--html <matrix.html>]
+               [--require-complete]
 dsh-rel replay-override <scenario.yaml> [--output <replay.override.json>]
 dsh-rel inspect-session <session.jsonl> [--output <inspection.json>]
 dsh-rel --version
@@ -363,7 +437,7 @@ Exit codes:
 | Code | Meaning |
 | ---: | --- |
 | 0 | Scenario passed or validation succeeded |
-| 1 | One or more assertions failed |
+| 1 | Assertions or matrix evidence failed; with `--require-complete`, matrix coverage is incomplete |
 | 2 | Scenario validation error |
 | 3 | CLI, process-launch, or runtime infrastructure error |
 
@@ -372,8 +446,8 @@ Exit codes:
 - `0.1`: deterministic tool timeout/throw injection, assertions, JSON report — complete
 - `0.2`: Replay LLM faults, isolated Headless runner, session audit, JUnit — complete
 - `0.3`: deliberate process kill/restart and interrupted-turn recovery across two boots — complete
-- `0.4`: nested-agent session graphs and side-effect/idempotency assertions — current
-- `0.5`: cross-version compatibility matrix and HTML evidence timeline
+- `0.4`: nested-agent session graphs and side-effect/idempotency assertions — complete
+- `0.5`: cross-version compatibility matrix and HTML evidence timeline — current
 - `1.0`: stable scenario/report contracts and maintained ecosystem adapters
 
 ## Safety

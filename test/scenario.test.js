@@ -20,12 +20,26 @@ test('accepts JSON because JSON is a YAML subset', () => {
   const scenario = parseScenario(JSON.stringify({
     version: 1,
     name: 'json scenario',
+    harnessVersion: ' 0.1.0-rc.5 ',
     faults: [{ target: 'tool', tool: 'bash', effect: { type: 'throw' } }],
   }))
 
   assert.equal(scenario.seed, 1)
+  assert.equal(scenario.harnessVersion, '0.1.0-rc.5')
   assert.equal(scenario.faults[0].occurrence, 1)
   assert.equal(scenario.faults[0].id, 'fault-1')
+})
+
+test('rejects an empty Harness evidence label', () => {
+  assert.throws(
+    () => parseScenario(JSON.stringify({
+      version: 1,
+      name: 'empty version label',
+      harnessVersion: '  ',
+      faults: [{ target: 'tool', tool: 'bash', effect: { type: 'throw' } }],
+    })),
+    (error) => error instanceof ScenarioValidationError && /harnessVersion must be a non-empty string/.test(error.message),
+  )
 })
 
 test('reports all important validation errors together', () => {

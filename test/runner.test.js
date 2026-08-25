@@ -7,9 +7,13 @@ import { runScenario } from '../src/runner.js'
 
 test('runs the timeout fixture and produces a passing evidence report', async () => {
   const text = await readFile(resolve('scenarios/tool-timeout.yaml'), 'utf8')
-  const report = await runScenario(parseScenario(text))
+  const report = await runScenario(parseScenario(text), { harnessVersion: 'fixture-lane' })
 
   assert.equal(report.status, 'passed')
+  assert.equal(report.schemaVersion, 5)
+  assert.equal(report.environment.producerVersion, '0.5.0-alpha.0')
+  assert.equal(report.environment.harnessVersion, 'fixture-lane')
+  assert.equal(report.environment.harnessVersionSource, 'declared')
   assert.deepEqual(report.summary, {
     calls: 2,
     injectedFaults: 1,

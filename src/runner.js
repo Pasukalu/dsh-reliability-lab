@@ -3,6 +3,7 @@ import { evaluateAssertions } from './assertions.js'
 import { createFaultController, faultCodes } from './fault-controller.js'
 import { runCrashRecoveryScenario, runHeadlessScenario } from './headless-runner.js'
 import { runSessionAuditScenario } from './audit-runner.js'
+import { reportEnvironment, resolveHarnessVersion } from './version.js'
 
 function textResult(text, isError = false, code) {
   const result = {
@@ -36,6 +37,7 @@ function thrownResult(error) {
 /** Run a deterministic, keyless Scenario v1 fixture through the fault controller. */
 export async function runScenario(input, options = {}) {
   const scenario = validateScenario(input, options.source ?? 'scenario')
+  const harnessVersion = resolveHarnessVersion(scenario.harnessVersion, options.harnessVersion)
   if (scenario.audit !== undefined) {
     return runSessionAuditScenario(scenario, options)
   }
@@ -94,6 +96,7 @@ export async function runScenario(input, options = {}) {
     startedAt: startedAt.toISOString(),
     finishedAt: finishedAt.toISOString(),
     durationMs: Math.round((performance.now() - monotonicStart) * 1000) / 1000,
+    environment: reportEnvironment(harnessVersion),
     summary: {
       calls: results.length,
       injectedFaults: snapshot.injectedFaults.length,

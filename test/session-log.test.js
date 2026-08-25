@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { analyzeSessionLog, deriveReplayEntries, parseSessionJsonl, SessionLogError } from '../src/session-log.js'
+import {
+  analyzeSessionLog,
+  buildSessionEventTimeline,
+  deriveReplayEntries,
+  parseSessionJsonl,
+  SessionLogError,
+} from '../src/session-log.js'
 
 function jsonl(events) {
   const header = { type: 'session', version: 0, id: 's1', createdAt: 0, delegationDepth: 0 }
@@ -53,4 +59,32 @@ test('accepts projected replay rows whose seq/time envelopes were scrubbed', () 
   ]))
   assert.equal(entries.length, 1)
   assert.equal(entries[0].chunks[0].type, 'finish')
+})
+
+test('builds a chronological cross-session timeline without copying payloads', () => {
+  const timeline = buildSessionEventTimeline([
+    {
+      file: '/sessions/root/session.jsonl',
+      header: { id: 'root', delegationDepth: 0 },
+      events: [{
+        type: 'turn/start',
+        seq: 0,
+        time: 20,
+        data: { turn: 1, secret: 'must-not-leak' },
+      }],
+    },
+    {
+      file: '/sessions/child/session.jsonl',
+      header: { id: 'child', origin: 'subagent', delegationDepth: 1 },
+      events: [{ type: 'step/start', seq: 0, time: 10, data: { turn: 2, step: 3 } }],
+    },
+  ])
+
+  assert.deepEqual(timeline.map((event) => event.sessionId), ['child', 'root'])
+  assert.deepEqual(timeline.map((event) => event.relativeTimeMs), [0, 10])
+  assert.equal(timeline[0].sessionOrigin, 'subagent')
+  assert.equal(timeline[0].turn, 2)
+  assert.equal(timeline[0].step, 3)
+  assert.doesNotMatch(JSON.stringify(timeline), /must-not-leak/)
+  assert.equal('data' in timeline[0], false)
 })

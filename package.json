@@ -1,6 +1,6 @@
 {
   "name": "dsh-reliability-lab",
-  "version": "0.4.0-alpha.0",
+  "version": "0.5.0-alpha.0",
   "description": "Deterministic fault injection, recovery, and side-effect auditing for DeepSeek Harness agents.",
   "type": "module",
   "main": "./lib/index.js",
@@ -37,6 +37,18 @@
     "./report": {
       "types": "./lib/report.d.ts",
       "import": "./lib/report.js"
+    },
+    "./html-report": {
+      "types": "./lib/html-report.d.ts",
+      "import": "./lib/html-report.js"
+    },
+    "./compatibility": {
+      "types": "./lib/compatibility.d.ts",
+      "import": "./lib/compatibility.js"
+    },
+    "./version": {
+      "types": "./lib/version.d.ts",
+      "import": "./lib/version.js"
     },
     "./recovery-probe": {
       "types": "./lib/recovery-probe.d.ts",

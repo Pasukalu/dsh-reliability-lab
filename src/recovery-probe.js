@@ -2,6 +2,7 @@ import { mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { REPORT_VERSION } from './contracts.js'
+import { reportEnvironment } from './version.js'
 
 export const name = 'dsh-rel-recovery-probe'
 export const inject = ['sessionPersistence']
@@ -79,6 +80,7 @@ export async function recoverPersistedSessions(ctx, config = {}) {
     source: 'dsh-recovery-probe',
     generatedAt: new Date().toISOString(),
     status: errors.length === 0 ? 'passed' : 'failed',
+    environment: reportEnvironment(),
     summary: {
       listed: headers.length,
       loaded: sessions.length,
@@ -100,6 +102,7 @@ async function execute(ctx, config, target, exit) {
       source: 'dsh-recovery-probe',
       generatedAt: new Date().toISOString(),
       status: 'failed',
+      environment: reportEnvironment(),
       summary: { listed: 0, loaded: 0, interruptedTurns: 0, errors: 1 },
       sessions: [],
       errors: [{ message: error instanceof Error ? error.message : String(error) }],

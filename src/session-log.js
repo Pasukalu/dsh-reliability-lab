@@ -151,6 +151,54 @@ export async function findSessionLogs(root) {
   return files.sort()
 }
 
+/** Project durable events into a payload-free, cross-session evidence timeline. */
+export function buildSessionEventTimeline(parsedSessions) {
+  const ordered = [...parsedSessions].sort((a, b) => {
+    const leftDepth = Number.isSafeInteger(a.header?.delegationDepth)
+      ? a.header.delegationDepth
+      : Number.MAX_SAFE_INTEGER
+    const rightDepth = Number.isSafeInteger(b.header?.delegationDepth)
+      ? b.header.delegationDepth
+      : Number.MAX_SAFE_INTEGER
+    if (leftDepth !== rightDepth) return leftDepth - rightDepth
+    const left = `${String(a.header?.id ?? '')}\u0000${a.file}`
+    const right = `${String(b.header?.id ?? '')}\u0000${b.file}`
+    return left < right ? -1 : left > right ? 1 : 0
+  })
+  const rows = ordered.flatMap((session, sessionOrder) => session.events.map((event) => ({
+    sessionOrder,
+    sessionId: String(session.header?.id ?? ''),
+    sessionOrigin: session.header?.origin === 'subagent' ? 'subagent' : 'root-or-fork',
+    delegationDepth: Number.isSafeInteger(session.header?.delegationDepth)
+      ? session.header.delegationDepth
+      : null,
+    file: session.file,
+    seq: event.seq,
+    time: Number.isFinite(event.time) ? event.time : null,
+    type: event.type,
+    turn: Number.isSafeInteger(event.data?.turn) ? event.data.turn : null,
+    step: Number.isSafeInteger(event.data?.step) ? event.data.step : null,
+  })))
+  rows.sort((left, right) => {
+    if (left.time !== null && right.time !== null && left.time !== right.time) {
+      return left.time - right.time
+    }
+    if (left.time !== null && right.time === null) return -1
+    if (left.time === null && right.time !== null) return 1
+    if (left.sessionOrder !== right.sessionOrder) return left.sessionOrder - right.sessionOrder
+    return left.seq - right.seq
+  })
+  const firstTime = rows.reduce(
+    (minimum, row) => row.time !== null && (minimum === null || row.time < minimum) ? row.time : minimum,
+    null,
+  )
+  return rows.map(({ sessionOrder: _sessionOrder, ...row }, index) => ({
+    index,
+    ...row,
+    relativeTimeMs: firstTime === null || row.time === null ? null : row.time - firstTime,
+  }))
+}
+
 export async function inspectSessionRoot(root, options = {}) {
   const files = await findSessionLogs(root)
   const sessions = []
@@ -178,6 +226,7 @@ export async function inspectSessionRoot(root, options = {}) {
   }
   const graph = analyzeSessionGraph(sessions)
   const sideEffects = analyzeSideEffects(parsedSessions, options.sideEffects ?? [])
+  const eventTimeline = buildSessionEventTimeline(parsedSessions)
   return {
     root: resolve(root),
     count: files.length,
@@ -196,6 +245,7 @@ export async function inspectSessionRoot(root, options = {}) {
     ),
     graph,
     sideEffects,
+    eventTimeline,
     sessions,
   }
 }

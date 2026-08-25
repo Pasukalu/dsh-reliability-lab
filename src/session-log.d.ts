@@ -5,6 +5,7 @@ export {
   inspectSessionFile,
   inspectSessionRoot,
   findSessionLogs,
+  buildSessionEventTimeline,
   deriveReplayEntries,
   type ReplayEntry,
   type SideEffectRule,

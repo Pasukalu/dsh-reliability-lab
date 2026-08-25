@@ -1,1 +1,9 @@
-export { writeJsonReport, reportToJUnit, writeJUnitReport } from './index.js'
+export {
+  writeJsonReport,
+  reportToJUnit,
+  writeJUnitReport,
+  reportToHtml,
+  compatibilityMatrixToHtml,
+  writeHtmlReport,
+  type HtmlReportOptions,
+} from './index.js'

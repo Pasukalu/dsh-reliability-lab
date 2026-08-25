@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import { basename, join, resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { loadScenario } from './scenario.js'
 import { runScenario } from './runner.js'
@@ -8,8 +9,11 @@ import { writeJsonReport, writeJUnitReport } from './report.js'
 import { ScenarioValidationError } from './contracts.js'
 import { materializeReplayOverride, replayFaultCount } from './replay.js'
 import { inspectSessionFile } from './session-log.js'
+import { buildCompatibilityMatrix } from './compatibility.js'
+import { compatibilityMatrixToHtml, reportToHtml, writeHtmlReport } from './html-report.js'
+import { PACKAGE_VERSION } from './version.js'
 
-const VERSION = '0.4.0-alpha.0'
+const VERSION = PACKAGE_VERSION
 
 function help() {
   return `dsh-rel ${VERSION}
@@ -17,7 +21,11 @@ function help() {
 Usage:
   dsh-rel validate <scenario.yaml>
   dsh-rel run <scenario.yaml> [--output <report.json>] [--junit <report.xml>]
+              [--html <report.html>] [--harness-version <version>]
               [--run-root <empty-directory>] [--no-write]
+  dsh-rel html <report.json> [--output <report.html>]
+  dsh-rel matrix <report.json>... [--output <matrix.json>] [--html <matrix.html>]
+                 [--require-complete]
   dsh-rel replay-override <scenario.yaml> [--output <replay.override.json>]
   dsh-rel inspect-session <session.jsonl> [--output <inspection.json>]
   dsh-rel --version
@@ -25,6 +33,8 @@ Usage:
 Commands:
   validate   Parse and validate a Scenario v1 document.
   run        Execute a fixture, session audit, or isolated DSH Headless/recovery scenario.
+  html       Render one self-contained, script-free HTML evidence timeline.
+  matrix     Aggregate observed reports into a version/platform/scenario matrix.
   replay-override
              Materialize an official dsh-llm-replay sidecar.
   inspect-session
@@ -46,6 +56,36 @@ function option(args, name) {
   return args[index + 1]
 }
 
+function positionalFiles(args) {
+  const takesValue = new Set([
+    '--output', '--junit', '--html', '--run-root', '--harness-version',
+  ])
+  const files = []
+  for (let index = 1; index < args.length; index += 1) {
+    const value = args[index]
+    if (takesValue.has(value)) {
+      index += 1
+      continue
+    }
+    if (!value.startsWith('--')) files.push(value)
+  }
+  return files
+}
+
+function siblingHtml(file) {
+  const target = resolve(file)
+  return join(dirname(target), `${basename(target, extname(target))}.html`)
+}
+
+async function readJson(file, label) {
+  const target = resolve(file)
+  try {
+    return JSON.parse(await readFile(target, 'utf8'))
+  } catch (error) {
+    throw new Error(`invalid ${label} ${target}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 export async function main(argv = process.argv.slice(2)) {
   if (argv.length === 0 || argv.includes('--help') || argv[0] === 'help') {
     console.log(help())
@@ -57,10 +97,51 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   const [command, file] = argv
-  if (!['validate', 'run', 'replay-override', 'inspect-session'].includes(command)) {
+  if (!['validate', 'run', 'html', 'matrix', 'replay-override', 'inspect-session'].includes(command)) {
     throw new Error(`unknown command ${JSON.stringify(command)}`)
   }
-  if (!file || file.startsWith('--')) throw new Error(`${command} requires a scenario file`)
+  if (!file || file.startsWith('--')) {
+    const input = ['html', 'matrix'].includes(command)
+      ? 'at least one JSON report'
+      : command === 'inspect-session' ? 'a session JSONL file' : 'a scenario file'
+    throw new Error(`${command} requires ${input}`)
+  }
+
+  if (command === 'html') {
+    const reportFile = resolve(file)
+    const report = await readJson(reportFile, 'JSON report')
+    const outputFile = option(argv, '--output') ?? siblingHtml(reportFile)
+    const target = await writeHtmlReport(outputFile, reportToHtml(report))
+    console.log(`html=${target}`)
+    return 0
+  }
+
+  if (command === 'matrix') {
+    const reportFiles = positionalFiles(argv).map((reportFile) => resolve(reportFile))
+    if (reportFiles.length === 0) throw new Error('matrix requires at least one JSON report')
+    const reports = await Promise.all(reportFiles.map((reportFile) => readJson(reportFile, 'JSON report')))
+    const matrix = buildCompatibilityMatrix(reports, { reportFiles })
+    const outputFile = option(argv, '--output') ?? join(
+      process.cwd(),
+      '.dsh-rel',
+      'compatibility',
+      `matrix-${Date.now()}.json`,
+    )
+    const output = await writeJsonReport(outputFile, matrix)
+    const htmlFile = option(argv, '--html')
+    const html = htmlFile === undefined
+      ? undefined
+      : await writeHtmlReport(htmlFile, compatibilityMatrixToHtml(matrix))
+    console.log(
+      `matrix lanes=${matrix.summary.lanes} verified=${matrix.summary.verifiedLanes} ` +
+      `failed=${matrix.summary.failedLanes} partial=${matrix.summary.partialLanes} ` +
+      `unattributed=${matrix.summary.unattributedLanes}`,
+    )
+    console.log(`matrix=${output}`)
+    if (html) console.log(`html=${html}`)
+    const incomplete = matrix.summary.partialLanes + matrix.summary.unattributedLanes
+    return matrix.summary.failedLanes > 0 || (argv.includes('--require-complete') && incomplete > 0) ? 1 : 0
+  }
 
   if (command === 'inspect-session') {
     const inspection = await inspectSessionFile(resolve(file))
@@ -105,7 +186,11 @@ export async function main(argv = process.argv.slice(2)) {
       `${slug(scenario.name)}-${Date.now()}-${process.pid}`,
     )
     : undefined
-  const report = await runScenario(scenario, { source: scenarioFile, runRoot })
+  const report = await runScenario(scenario, {
+    source: scenarioFile,
+    runRoot,
+    harnessVersion: option(argv, '--harness-version'),
+  })
   let output
   if (!argv.includes('--no-write')) {
     output = option(argv, '--output') ?? join(
@@ -118,6 +203,8 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const junitFile = option(argv, '--junit')
   const junit = junitFile ? await writeJUnitReport(junitFile, report) : undefined
+  const htmlFile = option(argv, '--html')
+  const html = htmlFile ? await writeHtmlReport(htmlFile, reportToHtml(report)) : undefined
 
   const result = report.status === 'passed' ? 'PASS' : 'FAIL'
   console.log(`${result} ${scenario.name}`)
@@ -152,6 +239,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (output) console.log(`report=${output}`)
   if (junit) console.log(`junit=${junit}`)
+  if (html) console.log(`html=${html}`)
   return report.status === 'passed' ? 0 : 1
 }
 

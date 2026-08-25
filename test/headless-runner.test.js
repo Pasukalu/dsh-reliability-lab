@@ -12,6 +12,7 @@ test('orchestrates an isolated headless process and audits its durable session',
   const scenario = await loadScenario(scenarioFile)
   scenario.runtime.command = process.execPath
   scenario.runtime.commandArgs = [resolve('test-support/fake-dsh.mjs')]
+  scenario.runtime.env.DSH_REL_HARNESS_VERSION = 'runtime-env-must-not-override'
   delete scenario.runtime.homeTemplate
   scenario.sideEffects = [{ id: 'publish', tool: 'release_publish', source: 'all', keyPaths: ['/releaseId'] }]
   scenario.assertions.push(
@@ -20,10 +21,16 @@ test('orchestrates an isolated headless process and audits its durable session',
   )
   const runRoot = await mkdtemp(join(tmpdir(), 'dsh-rel-headless-test-'))
 
-  const report = await runHeadlessScenario(scenario, { source: scenarioFile, runRoot })
+  const report = await runHeadlessScenario(scenario, {
+    source: scenarioFile,
+    runRoot,
+    harnessVersion: 'fake-harness-rc',
+  })
 
   assert.equal(report.status, 'passed')
   assert.equal(report.process.exitCode, 0)
+  assert.equal(report.environment.harnessVersion, 'fake-harness-rc')
+  assert.equal(report.environment.harnessVersionSource, 'declared')
   assert.match(report.process.stdout, /fake headless answer/)
   assert.equal(report.sessions.count, 1)
   assert.equal(report.sessions.sequenceContiguous, true)
@@ -116,7 +123,11 @@ test('kills at a replay marker and cold-recovers the interrupted turn on a secon
   delete scenario.runtime.homeTemplate
   const runRoot = await mkdtemp(join(tmpdir(), 'dsh-rel-crash-recovery-test-'))
 
-  const report = await runCrashRecoveryScenario(scenario, { source: scenarioFile, runRoot })
+  const report = await runCrashRecoveryScenario(scenario, {
+    source: scenarioFile,
+    runRoot,
+    harnessVersion: 'fake-harness-rc',
+  })
 
   assert.equal(report.status, 'passed')
   assert.equal(report.crash.process.exitCode, null)
@@ -125,6 +136,8 @@ test('kills at a replay marker and cold-recovers the interrupted turn on a secon
   assert.equal(report.crash.sessions.openTurnCount, 1)
   assert.equal(report.recovery.process.exitCode, 0)
   assert.equal(report.recovery.report.summary.loaded, 1)
+  assert.equal(report.recovery.report.environment.harnessVersion, 'fake-harness-rc')
+  assert.equal(report.recovery.report.environment.harnessVersionSource, 'environment')
   assert.equal(report.sessions.openTurnCount, 0)
   assert.equal(report.sessions.interruptedTurnCount, 1)
   assert.equal(report.sessions.sequenceContiguous, true)
