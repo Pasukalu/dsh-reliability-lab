@@ -20,10 +20,73 @@ function reportCapabilities(report) {
   return [...capabilities].sort()
 }
 
+function record(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function count(value) {
+  return Number.isSafeInteger(value) && value >= 0
+}
+
+/** Shared outcome checks for the report verifier and compatibility aggregation.
+ * Older envelopes can omit details, but supplied details must not contradict a pass. */
+export function inspectReportOutcome(report) {
+  const issues = []
+  const summary = record(report.summary) ? report.summary : {}
+  for (const key of ['assertions', 'failedAssertions', 'infrastructureErrors']) {
+    if (summary[key] !== undefined && !count(summary[key])) {
+      issues.push(`summary.${key} must be a non-negative integer`)
+    }
+  }
+  const summaryFailed = count(summary.failedAssertions) ? summary.failedAssertions : null
+  const summaryInfrastructure = count(summary.infrastructureErrors) ? summary.infrastructureErrors : null
+  let failedAssertions = summaryFailed
+  let infrastructureErrors = summaryInfrastructure
+  if (report.assertions !== undefined) {
+    if (!Array.isArray(report.assertions)) {
+      issues.push('assertions must be an array when provided')
+    } else {
+      for (const [index, assertion] of report.assertions.entries()) {
+        if (!record(assertion) || typeof assertion.passed !== 'boolean') {
+          issues.push(`assertions[${index}].passed must be a boolean`)
+        }
+      }
+      failedAssertions = report.assertions.filter((assertion) => assertion?.passed === false).length
+      if (summaryFailed !== null && failedAssertions !== summaryFailed) {
+        issues.push('summary.failedAssertions must equal the number of failed assertions')
+      }
+      if (count(summary.assertions) && summary.assertions !== report.assertions.length) {
+        issues.push('summary.assertions must equal assertions.length')
+      }
+    }
+  }
+  if (count(summary.assertions) && summaryFailed !== null && summaryFailed > summary.assertions) {
+    issues.push('summary.failedAssertions must not exceed summary.assertions')
+  }
+  if (report.infrastructureErrors !== undefined) {
+    if (!Array.isArray(report.infrastructureErrors)) {
+      issues.push('infrastructureErrors must be an array when provided')
+    } else {
+      infrastructureErrors = report.infrastructureErrors.length
+      if (summaryInfrastructure !== null && infrastructureErrors !== summaryInfrastructure) {
+        issues.push('summary.infrastructureErrors must equal infrastructureErrors.length')
+      }
+    }
+  }
+  if (report.status === 'passed' && (
+    failedAssertions > 0 || infrastructureErrors > 0 || summaryFailed > 0 || summaryInfrastructure > 0
+  )) {
+    issues.push('status "passed" cannot have failed assertions or infrastructureErrors')
+  }
+  return { issues, failedAssertions, infrastructureErrors }
+}
+
 function normalizeReport(report, index, reportFile) {
   if (report === null || typeof report !== 'object' || Array.isArray(report)) {
     throw new TypeError(`reports[${index}] must be an object`)
   }
+  const { issues, failedAssertions, infrastructureErrors } = inspectReportOutcome(report)
+  if (issues.length > 0) throw new TypeError(`reports[${index}]: ${issues.join('; ')}`)
   const status = ['passed', 'failed'].includes(report.status) ? report.status : 'unknown'
   return {
     index,
@@ -39,12 +102,8 @@ function normalizeReport(report, index, reportFile) {
     source: text(report.source),
     scenario: text(report.scenario?.name, `unnamed-${index + 1}`),
     status,
-    failedAssertions: Number.isSafeInteger(report.summary?.failedAssertions)
-      ? report.summary.failedAssertions
-      : null,
-    infrastructureErrors: Number.isSafeInteger(report.summary?.infrastructureErrors)
-      ? report.summary.infrastructureErrors
-      : Array.isArray(report.infrastructureErrors) ? report.infrastructureErrors.length : null,
+    failedAssertions,
+    infrastructureErrors,
     capabilities: reportCapabilities(report),
   }
 }
@@ -87,9 +146,14 @@ export function buildCompatibilityMatrix(reports, options = {}) {
     index,
     options.reportFiles?.[index],
   ))
+  return compatibilityMatrixFromEvidence(evidence, { ...options, expectedScenarios })
+}
+
+/** Fold already-normalized evidence so contract verification uses the same rules. */
+export function compatibilityMatrixFromEvidence(evidence, options = {}) {
   const scenarios = [...new Set([
     ...evidence.map((report) => report.scenario),
-    ...expectedScenarios.map((name) => name.trim()),
+    ...(options.expectedScenarios ?? []).map((name) => name.trim()),
   ])].sort()
   const laneGroups = new Map()
   for (const report of evidence) {

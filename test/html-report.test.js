@@ -78,6 +78,8 @@ test('renders missing matrix cells and writes the self-contained document atomic
       scenario: { name: 'safe' },
       environment: { ...evidenceReport().environment, harnessVersion: '0.1.0-rc.6' },
       status: 'passed',
+      summary: { sessions: 1, failedAssertions: 0 },
+      assertions: [{ index: 0, type: 'session.graph.valid', passed: true }],
     },
   ], { generatedAt: '2026-08-25T00:00:00.000Z' })
   const html = compatibilityMatrixToHtml(matrix, { includeRawJson: false })

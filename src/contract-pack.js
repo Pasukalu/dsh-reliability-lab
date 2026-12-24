@@ -7,7 +7,11 @@ import {
   isPlainObject,
   validateScenario,
 } from './contracts.js'
-import { COMPATIBILITY_MATRIX_VERSION } from './compatibility.js'
+import {
+  COMPATIBILITY_MATRIX_VERSION,
+  compatibilityMatrixFromEvidence,
+  inspectReportOutcome,
+} from './compatibility.js'
 import { PACKAGE_VERSION } from './version.js'
 
 export const CONTRACT_PACK_VERSION = 1
@@ -980,9 +984,7 @@ export function validateReportContract(input, source = 'document') {
       }
     }
   }
-  for (const key of ['assertions', 'infrastructureErrors']) {
-    if (input[key] !== undefined && !Array.isArray(input[key])) issues.push(`${key} must be an array when provided`)
-  }
+  issues.push(...inspectReportOutcome(input).issues)
   for (const key of ['startedAt', 'finishedAt', 'generatedAt']) {
     if (input[key] !== undefined && !validDate(input[key])) issues.push(`${key} must be an ISO date-time when provided`)
   }
@@ -998,6 +1000,97 @@ export function validateReportContract(input, source = 'document') {
 
 function nonNegativeCount(value) {
   return Number.isInteger(value) && value >= 0
+}
+
+function validateCompatibilityEvidence(evidence, issues) {
+  if (evidence.length === 0) issues.push('evidence must not be empty')
+  const indices = new Set()
+  for (const [index, item] of evidence.entries()) {
+    const path = `evidence[${index}]`
+    if (!isPlainObject(item)) {
+      issues.push(`${path} must be an object`)
+      continue
+    }
+    if (!Number.isSafeInteger(item.index) || item.index < 0 || item.index >= evidence.length ||
+        indices.has(item.index)) {
+      issues.push(`${path}.index must uniquely identify a report in evidence`)
+    } else {
+      indices.add(item.index)
+    }
+    if (item.reportFile !== null && !nonEmpty(item.reportFile)) {
+      issues.push(`${path}.reportFile must be null or a non-empty string`)
+    }
+    if (item.reportSchemaVersion !== null && !Number.isSafeInteger(item.reportSchemaVersion)) {
+      issues.push(`${path}.reportSchemaVersion must be null or an integer`)
+    }
+    for (const key of [
+      'producer', 'producerVersion', 'harnessVersion', 'harnessVersionSource',
+      'nodeVersion', 'platform', 'arch', 'source', 'scenario',
+    ]) {
+      if (!nonEmpty(item[key]) || item[key].trim() !== item[key]) {
+        issues.push(`${path}.${key} must be a normalized non-empty string`)
+      }
+    }
+    if (!['passed', 'failed', 'unknown'].includes(item.status)) {
+      issues.push(`${path}.status must be "passed", "failed", or "unknown"`)
+    }
+    for (const key of ['failedAssertions', 'infrastructureErrors']) {
+      if (item[key] !== null && (!Number.isSafeInteger(item[key]) || item[key] < 0)) {
+        issues.push(`${path}.${key} must be null or a non-negative integer`)
+      }
+    }
+    if (item.status === 'passed' && (item.failedAssertions > 0 || item.infrastructureErrors > 0)) {
+      issues.push(`${path}.status "passed" contradicts failure counts`)
+    }
+    if (!Array.isArray(item.capabilities) ||
+        !Array.from(item.capabilities).every((value) => nonEmpty(value) && value.trim() === value) ||
+        new Set(item.capabilities).size !== item.capabilities.length) {
+      issues.push(`${path}.capabilities must be unique normalized strings`)
+    }
+  }
+}
+
+// Compare only the core projection, preserving extra adapter fields and permitting
+// harmless reordering of lanes, cells and their evidence references.
+function compareCompatibilityProjection(actual, expected, path, issues) {
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual) || actual.length !== expected.length) {
+      issues.push(`${path} must contain ${expected.length} entries derived from evidence`)
+      return
+    }
+    if (expected.length === 0) return
+    if (typeof expected[0] === 'string') {
+      const values = new Set(actual)
+      if (values.size !== actual.length || !expected.every((value) => values.has(value))) {
+        issues.push(`${path} must match the unique values derived from evidence`)
+      }
+      return
+    }
+    const identity = ['id', 'scenario', 'index'].find((key) => Object.hasOwn(expected[0], key))
+    const byIdentity = new Map()
+    for (const item of actual) {
+      if (!isPlainObject(item) || byIdentity.has(item[identity])) {
+        issues.push(`${path} must contain uniquely identified objects derived from evidence`)
+        return
+      }
+      byIdentity.set(item[identity], item)
+    }
+    expected.forEach((item, index) => {
+      compareCompatibilityProjection(byIdentity.get(item[identity]), item, `${path}[${index}]`, issues)
+    })
+    return
+  }
+  if (isPlainObject(expected)) {
+    if (!isPlainObject(actual)) {
+      issues.push(`${path} must be an object derived from evidence`)
+      return
+    }
+    for (const [key, value] of Object.entries(expected)) {
+      compareCompatibilityProjection(actual[key], value, `${path}.${key}`, issues)
+    }
+  } else if (actual !== expected) {
+    issues.push(`${path} does not match the value derived from evidence`)
+  }
 }
 
 export function validateMatrixContract(input, source = 'document') {
@@ -1091,6 +1184,18 @@ export function validateMatrixContract(input, source = 'document') {
         ? 'failed'
         : laneStatuses.partial + laneStatuses.unattributed > 0 ? 'incomplete' : 'passed'
       if (input.status !== expectedStatus) issues.push(`status must equal ${JSON.stringify(expectedStatus)} for its lanes`)
+    }
+  }
+  if (scenariosValid && evidenceValid) {
+    const before = issues.length
+    validateCompatibilityEvidence(input.evidence, issues)
+    if (issues.length === before) {
+      const expected = compatibilityMatrixFromEvidence(input.evidence, {
+        expectedScenarios: input.scenarios,
+      })
+      for (const key of ['scenarios', 'lanes', 'summary', 'status']) {
+        compareCompatibilityProjection(input[key], expected[key], key, issues)
+      }
     }
   }
   throwIssues('matrix', issues, source)
