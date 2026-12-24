@@ -21,6 +21,10 @@ infrastructure, not as a production enhancement.
 - `audit.sessionRoot` is read-only: audit mode parses session files and does not launch DSH, invoke
   models, or execute tools. It still processes untrusted JSONL, so retain normal filesystem and
   resource isolation around externally supplied artifacts.
+- CLI artifact paths are checked before writing against declared input evidence, including aliases
+  resolved through existing parents and hardlinks. Audit roots and runtime template directories
+  are protected from output writes. This is a preflight against accidental evidence replacement,
+  not containment or protection from concurrent filesystem changes.
 - Adapter conformance reads JSON fixtures only and never imports adapter code. Fixture paths must
   remain beneath the real manifest directory, including after symlink resolution, and each input is
   bounded to 4 MiB by default. JSON and JUnit conformance results retain adapter identity, manifest

@@ -8,8 +8,8 @@ import { loadScenario } from './scenario.js'
 import { runScenario } from './runner.js'
 import { writeAdapterConformanceJUnit, writeJsonReport, writeJUnitReport } from './report.js'
 import { ScenarioValidationError } from './contracts.js'
-import { materializeReplayOverride, replayFaultCount } from './replay.js'
-import { inspectSessionFile } from './session-log.js'
+import { materializeReplayOverride, replayFaultCount, resolveScenarioFile } from './replay.js'
+import { findSessionLogs, inspectSessionFile } from './session-log.js'
 import { buildCompatibilityMatrix } from './compatibility.js'
 import { compatibilityMatrixToHtml, reportToHtml, writeHtmlReport } from './html-report.js'
 import {
@@ -22,6 +22,7 @@ import {
   runAdapterConformance,
 } from './adapter-conformance.js'
 import { PACKAGE_VERSION } from './version.js'
+import { checkArtifactPaths } from './artifact-paths.js'
 
 const VERSION = PACKAGE_VERSION
 
@@ -91,16 +92,26 @@ function positionalFiles(args) {
   return files
 }
 
-// Check the paths for the entire invocation before its first output is written.
-function checkArtifactPaths(inputs, destinations) {
-  const key = (file) => process.platform === 'win32' ? resolve(file).toLowerCase() : resolve(file)
-  const paths = new Map(inputs.map((file) => [key(file), 'input']))
-  for (const [label, file] of Object.entries(destinations)) {
-    if (file === undefined) continue
-    const path = key(file)
-    if (paths.has(path)) throw new Error(`${label} and ${paths.get(path)} use the same path: ${path}`)
-    paths.set(path, label)
+function replayInputs(scenarioFile, scenario) {
+  return [
+    scenarioFile,
+    ...(scenario.replay === undefined ? [] : [resolveScenarioFile(scenarioFile, scenario.replay.fixture)]),
+  ]
+}
+
+async function checkScenarioArtifactPaths(scenarioFile, scenario, destinations) {
+  if (Object.values(destinations).every((file) => file === undefined)) return
+  const inputs = replayInputs(scenarioFile, scenario)
+  const inputDirectories = []
+  if (scenario.audit !== undefined) {
+    const root = resolveScenarioFile(scenarioFile, scenario.audit.sessionRoot)
+    inputDirectories.push(root)
+    for (const log of await findSessionLogs(root)) inputs.push(log)
   }
+  for (const template of [scenario.runtime?.homeTemplate, scenario.runtime?.workspaceTemplate]) {
+    if (template !== undefined) inputDirectories.push(resolveScenarioFile(scenarioFile, template))
+  }
+  await checkArtifactPaths(inputs, destinations, inputDirectories)
 }
 
 function siblingHtml(file) {
@@ -205,7 +216,8 @@ export async function main(argv = process.argv.slice(2)) {
       `${slug(result.adapter.name)}-${Date.now()}.json`,
     )
     const junitFile = option(argv, '--junit')
-    checkArtifactPaths([manifestFile], { '--output': outputFile, '--junit': junitFile })
+    const fixtureFiles = result.evidence.map((fixture) => resolve(dirname(manifestFile), fixture.path))
+    await checkArtifactPaths([manifestFile, ...fixtureFiles], { '--output': outputFile, '--junit': junitFile })
     const output = await writeJsonReport(outputFile, result)
     const junit = junitFile ? await writeAdapterConformanceJUnit(junitFile, result) : undefined
     console.log(
@@ -223,7 +235,7 @@ export async function main(argv = process.argv.slice(2)) {
     const reportFile = resolve(file)
     const report = await readJson(reportFile, 'JSON report')
     const outputFile = option(argv, '--output') ?? siblingHtml(reportFile)
-    checkArtifactPaths([reportFile], { '--output': outputFile })
+    await checkArtifactPaths([reportFile], { '--output': outputFile })
     const target = await writeHtmlReport(outputFile, reportToHtml(report))
     console.log(`html=${target}`)
     return 0
@@ -251,7 +263,7 @@ export async function main(argv = process.argv.slice(2)) {
       `matrix-${Date.now()}.json`,
     )
     const htmlFile = values.html
-    checkArtifactPaths(reportFiles, { '--output': outputFile, '--html': htmlFile })
+    await checkArtifactPaths(reportFiles, { '--output': outputFile, '--html': htmlFile })
     const output = await writeJsonReport(outputFile, matrix)
     const html = htmlFile === undefined
       ? undefined
@@ -271,7 +283,7 @@ export async function main(argv = process.argv.slice(2)) {
     const inspection = await inspectSessionFile(resolve(file))
     const outputFile = option(argv, '--output')
     if (outputFile) {
-      checkArtifactPaths([file], { '--output': outputFile })
+      await checkArtifactPaths([file], { '--output': outputFile })
       const target = await writeJsonReport(outputFile, inspection)
       console.log(`inspection=${target}`)
     } else {
@@ -296,7 +308,7 @@ export async function main(argv = process.argv.slice(2)) {
       'replay',
       `${slug(scenario.name)}.override.json`,
     )
-    checkArtifactPaths([scenarioFile], { '--output': outputFile })
+    await checkArtifactPaths(replayInputs(scenarioFile, scenario), { '--output': outputFile })
     const replay = await materializeReplayOverride(scenario, { source: scenarioFile })
     const target = await writeJsonReport(outputFile, replay)
     console.log(`replay=${target}`)
@@ -320,7 +332,12 @@ export async function main(argv = process.argv.slice(2)) {
   )
   const junitFile = option(argv, '--junit')
   const htmlFile = option(argv, '--html')
-  checkArtifactPaths([scenarioFile], { '--output': outputFile, '--junit': junitFile, '--html': htmlFile })
+  await checkScenarioArtifactPaths(scenarioFile, scenario, {
+    '--output': outputFile,
+    '--junit': junitFile,
+    '--html': htmlFile,
+    '--run-root': runRoot,
+  })
   const report = await runScenario(scenario, {
     source: scenarioFile,
     runRoot,
