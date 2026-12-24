@@ -173,3 +173,48 @@ test('matrix can gate on named scenarios even when an entire artifact was not su
   assert.equal(missingValue.status, 3)
   assert.match(missingValue.stderr, /expect-scenario/)
 })
+
+test('rejects colliding evidence destinations without changing files', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-rel-cli-paths-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const output = join(directory, 'run.json')
+  const html = join(directory, 'matrix.html')
+  const scenario = 'scenarios/tool-timeout.yaml'
+  const run = cli(['run', scenario, '--output', output, '--harness-version', 'rc5'])
+  assert.equal(run.status, 0, run.stderr)
+  const original = await readFile(output, 'utf8')
+
+  const assertConflict = (args) => {
+    const result = cli(args)
+    assert.equal(result.status, 3, result.stderr)
+    assert.match(result.stderr, /same path/)
+  }
+  assertConflict(['run', scenario, '--output', output, '--junit', directory + '/./run.json'])
+  assert.equal(await readFile(output, 'utf8'), original)
+  assertConflict(['matrix', output, '--output', output, '--html', html])
+  assertConflict(['matrix', output, '--output', html, '--html', output])
+  assertConflict(['html', output, '--output', output])
+  assert.equal(await readFile(output, 'utf8'), original)
+  await assert.rejects(readFile(html), { code: 'ENOENT' })
+  assertConflict(['conformance', 'examples/adapter/adapter-manifest.json', '--output', html, '--junit', html])
+  await assert.rejects(readFile(html), { code: 'ENOENT' })
+
+  const copy = join(directory, 'scenario.yaml')
+  const yaml = await readFile(scenario, 'utf8')
+  await writeFile(copy, yaml)
+  assertConflict(['run', copy, '--output', copy])
+  assertConflict(['replay-override', copy, '--output', copy])
+  assert.equal(await readFile(copy, 'utf8'), yaml)
+  const session = join(directory, 'session.jsonl')
+  const log = await readFile('scenarios/fixtures/nested-sessions/root/session.jsonl', 'utf8')
+  await writeFile(session, log)
+  assertConflict(['inspect-session', session, '--output', session])
+  assert.equal(await readFile(session, 'utf8'), log)
+  if (process.platform === 'win32') {
+    assertConflict(['matrix', output, '--output', join(directory, 'RUN.JSON')])
+  }
+
+  const ignoreJson = cli(['run', scenario, '--no-write', '--output', html, '--html', html])
+  assert.equal(ignoreJson.status, 0, ignoreJson.stderr)
+  assert.match(await readFile(html, 'utf8'), /Evidence timeline/)
+})

@@ -554,6 +554,12 @@ dsh-rel inspect-session <session.jsonl> [--output <inspection.json>]
 dsh-rel --version
 ```
 
+Use distinct paths for the input files named on the command line and generated JSON, JUnit and HTML files.
+The CLI refuses matching normalized paths before writing any reports. This catches mistakes
+such as specifying the same filename for `--junit` and `--output`; it is not a filesystem
+sandbox. A dedicated output path may still be reused on the next run.
+`run --no-write` disables the JSON output, not an explicitly requested HTML or JUnit output.
+
 Exit codes:
 
 | Code | Meaning |

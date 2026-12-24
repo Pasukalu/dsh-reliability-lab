@@ -5,6 +5,9 @@ Versioning; prereleases may still change Scenario and report contracts.
 
 ## Unreleased
 
+- Reject coincident CLI input and output paths or reused report destinations before writing,
+  instead of silently replacing evidence with a different format.
+
 - Let matrix callers name expected scenarios (repeatable `--expect-scenario` or the
   `expectedScenarios` API option), so a wholly absent scenario is visible to CI.
 - Do not mark passing evidence verified when its Node version, platform or architecture is unknown.

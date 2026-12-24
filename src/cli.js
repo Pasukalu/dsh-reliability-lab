@@ -91,6 +91,18 @@ function positionalFiles(args) {
   return files
 }
 
+// Check the paths for the entire invocation before its first output is written.
+function checkArtifactPaths(inputs, destinations) {
+  const key = (file) => process.platform === 'win32' ? resolve(file).toLowerCase() : resolve(file)
+  const paths = new Map(inputs.map((file) => [key(file), 'input']))
+  for (const [label, file] of Object.entries(destinations)) {
+    if (file === undefined) continue
+    const path = key(file)
+    if (paths.has(path)) throw new Error(`${label} and ${paths.get(path)} use the same path: ${path}`)
+    paths.set(path, label)
+  }
+}
+
 function siblingHtml(file) {
   const target = resolve(file)
   return join(dirname(target), `${basename(target, extname(target))}.html`)
@@ -192,8 +204,9 @@ export async function main(argv = process.argv.slice(2)) {
       'conformance',
       `${slug(result.adapter.name)}-${Date.now()}.json`,
     )
-    const output = await writeJsonReport(outputFile, result)
     const junitFile = option(argv, '--junit')
+    checkArtifactPaths([manifestFile], { '--output': outputFile, '--junit': junitFile })
+    const output = await writeJsonReport(outputFile, result)
     const junit = junitFile ? await writeAdapterConformanceJUnit(junitFile, result) : undefined
     console.log(
       `${result.status === 'passed' ? 'PASS' : 'FAIL'} ` +
@@ -210,6 +223,7 @@ export async function main(argv = process.argv.slice(2)) {
     const reportFile = resolve(file)
     const report = await readJson(reportFile, 'JSON report')
     const outputFile = option(argv, '--output') ?? siblingHtml(reportFile)
+    checkArtifactPaths([reportFile], { '--output': outputFile })
     const target = await writeHtmlReport(outputFile, reportToHtml(report))
     console.log(`html=${target}`)
     return 0
@@ -236,8 +250,9 @@ export async function main(argv = process.argv.slice(2)) {
       'compatibility',
       `matrix-${Date.now()}.json`,
     )
-    const output = await writeJsonReport(outputFile, matrix)
     const htmlFile = values.html
+    checkArtifactPaths(reportFiles, { '--output': outputFile, '--html': htmlFile })
+    const output = await writeJsonReport(outputFile, matrix)
     const html = htmlFile === undefined
       ? undefined
       : await writeHtmlReport(htmlFile, compatibilityMatrixToHtml(matrix))
@@ -256,6 +271,7 @@ export async function main(argv = process.argv.slice(2)) {
     const inspection = await inspectSessionFile(resolve(file))
     const outputFile = option(argv, '--output')
     if (outputFile) {
+      checkArtifactPaths([file], { '--output': outputFile })
       const target = await writeJsonReport(outputFile, inspection)
       console.log(`inspection=${target}`)
     } else {
@@ -274,13 +290,14 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   if (command === 'replay-override') {
-    const replay = await materializeReplayOverride(scenario, { source: scenarioFile })
     const outputFile = option(argv, '--output') ?? join(
       process.cwd(),
       '.dsh-rel',
       'replay',
       `${slug(scenario.name)}.override.json`,
     )
+    checkArtifactPaths([scenarioFile], { '--output': outputFile })
+    const replay = await materializeReplayOverride(scenario, { source: scenarioFile })
     const target = await writeJsonReport(outputFile, replay)
     console.log(`replay=${target}`)
     console.log(`injectedEntries=${replayFaultCount(replay)}`)
@@ -295,24 +312,22 @@ export async function main(argv = process.argv.slice(2)) {
       `${slug(scenario.name)}-${Date.now()}-${process.pid}`,
     )
     : undefined
+  const outputFile = argv.includes('--no-write') ? undefined : option(argv, '--output') ?? join(
+    process.cwd(),
+    '.dsh-rel',
+    'results',
+    `${slug(scenario.name)}-${Date.now()}.json`,
+  )
+  const junitFile = option(argv, '--junit')
+  const htmlFile = option(argv, '--html')
+  checkArtifactPaths([scenarioFile], { '--output': outputFile, '--junit': junitFile, '--html': htmlFile })
   const report = await runScenario(scenario, {
     source: scenarioFile,
     runRoot,
     harnessVersion: option(argv, '--harness-version'),
   })
-  let output
-  if (!argv.includes('--no-write')) {
-    output = option(argv, '--output') ?? join(
-      process.cwd(),
-      '.dsh-rel',
-      'results',
-      `${slug(scenario.name)}-${Date.now()}.json`,
-    )
-    output = await writeJsonReport(output, report)
-  }
-  const junitFile = option(argv, '--junit')
+  const output = outputFile === undefined ? undefined : await writeJsonReport(outputFile, report)
   const junit = junitFile ? await writeJUnitReport(junitFile, report) : undefined
-  const htmlFile = option(argv, '--html')
   const html = htmlFile ? await writeHtmlReport(htmlFile, reportToHtml(report)) : undefined
 
   const result = report.status === 'passed' ? 'PASS' : 'FAIL'
