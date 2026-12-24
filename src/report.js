@@ -16,7 +16,8 @@ export async function writeJsonReport(file, report) {
 }
 
 function cleanXml(value) {
-  return String(value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '\uFFFD')
+  // XML 1.0 Char production: the u flag keeps valid supplementary code points intact.
+  return String(value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu, '\uFFFD')
 }
 
 function escapeXml(value) {

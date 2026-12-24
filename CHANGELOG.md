@@ -5,6 +5,8 @@ Versioning; prereleases may still change Scenario and report contracts.
 
 ## Unreleased
 
+- Keep both JUnit exports parseable when text contains XML-forbidden Unicode characters.
+
 - Reject coincident CLI input and output paths or reused report destinations before writing,
   instead of silently replacing evidence with a different format.
 

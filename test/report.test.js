@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { reportToJUnit } from '../src/report.js'
+import { adapterConformanceToJUnit, reportToJUnit } from '../src/report.js'
 
 test('renders failed assertions and process output as valid JUnit XML text', () => {
   const xml = reportToJUnit({
@@ -35,4 +35,22 @@ test('renders failed assertions and process output as valid JUnit XML text', () 
   assert.match(xml, /hello &amp; goodbye/)
   assert.match(xml, /name="harnessVersion" value="rc&lt;5"/)
   assert.doesNotMatch(xml, /<zero>/)
+})
+
+test('both JUnit renderers preserve supplementary characters and replace XML-forbidden ones', () => {
+  const raw = '🚂𠮷\u0000/\ud800/\udc00/\ufffe/\uffff'
+  const safe = '🚂𠮷�/�/�/�/�'
+  const scenario = reportToJUnit({
+    scenario: { name: raw }, status: 'passed', process: { stdout: raw },
+  })
+  const adapter = adapterConformanceToJUnit({
+    adapter: { name: raw, version: '1' },
+    checks: [{ id: raw, status: 'failed', message: raw }], summary: {},
+  })
+  for (const xml of [scenario, adapter]) {
+    assert.ok(xml.includes(safe))
+    assert.doesNotMatch(xml, /[\u0000\ud800-\udfff\ufffe\uffff]/u)
+  }
+  assert.ok(scenario.includes(`<system-out>${safe}</system-out>`))
+  assert.ok(adapter.includes(`<failure message="${safe}">`))
 })
