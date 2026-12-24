@@ -102,3 +102,42 @@ test('marks contradictory evidence mixed and validates source-file cardinality',
     /non-empty strings/,
   )
 })
+
+test('reports globally absent expected scenarios without inventing evidence', () => {
+  const reports = [
+    report({ harnessVersion: 'rc1', scenario: 'retry' }),
+    report({ harnessVersion: 'rc2', scenario: 'audit' }),
+  ]
+  const matrix = buildCompatibilityMatrix(reports, {
+    expectedScenarios: [' recover ', 'retry', 'recover'],
+  })
+  assert.deepEqual(matrix.scenarios, ['audit', 'recover', 'retry'])
+  assert.equal(matrix.status, 'incomplete')
+  assert.equal(matrix.summary.partialLanes, 2)
+  assert.equal(matrix.summary.reports, 2)
+  for (const lane of matrix.lanes) {
+    assert.deepEqual(lane.cells.find((cell) => cell.scenario === 'recover'), {
+      scenario: 'recover', status: 'missing', reportCount: 0,
+      sources: [], capabilities: [], evidence: [],
+    })
+  }
+  for (const invalid of ['retry', [' '], [null]]) {
+    assert.throws(() => buildCompatibilityMatrix(reports, { expectedScenarios: invalid }), /expectedScenarios/)
+  }
+})
+
+test('does not certify an unidentified Node, platform or architecture', () => {
+  for (const [key, value, issue] of [
+    ['nodeVersion', '  ', 'node-version'],
+    ['platform', undefined, 'platform'],
+    ['arch', 'unknown', 'arch'],
+  ]) {
+    const input = report({ harnessVersion: 'rc1', scenario: 'retry' })
+    input.environment[key] = value
+    const { lanes: [lane], status } = buildCompatibilityMatrix([input])
+    assert.equal(status, 'incomplete')
+    assert.equal(lane.status, 'unattributed')
+    assert.equal(lane.verified, false)
+    assert.deepEqual(lane.attributionIssues, [issue])
+  }
+})

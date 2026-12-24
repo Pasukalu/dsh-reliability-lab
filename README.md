@@ -392,19 +392,24 @@ Aggregate reports produced by separately pinned CI jobs:
 node src/cli.js matrix evidence/rc5/*.json evidence/rc6/*.json \
   --output .dsh-rel/compatibility/matrix.json \
   --html .dsh-rel/compatibility/matrix.html \
+  --expect-scenario "recover after first tool timeout" \
   --require-complete
 ```
 
 A lane is the exact tuple `harnessVersion × nodeVersion × platform × arch`; scenario names become
-columns. Cells are `passed`, `failed`, `mixed`, or `missing`. A lane is:
+columns. With no extra options only observed scenarios are tracked. To catch a scenario whose
+reports are missing from *every* lane, repeat `--expect-scenario <name>` for each required
+Scenario v1 `name` (not its filename), or pass `expectedScenarios: string[]` to
+`buildCompatibilityMatrix`. Expected names are trimmed, deduplicated, and combined with all
+observed names. No evidence or unobserved runtime lane is invented. Cells are `passed`, `failed`, `mixed`, or `missing`. A lane is:
 
 - `failed` when any supplied cell failed or has contradictory pass/fail evidence;
 - `partial` when at least one scenario column has no report for that lane;
-- `unattributed` when all columns pass but the Harness version, version source, report producer, or
-  producer version provenance is unknown;
+- `unattributed` when all columns pass but the Harness version/source, report producer/version, or a
+  runtime coordinate (Node version, platform, architecture) is unknown;
 - `passed` only when every supplied scenario has passing, version-attributed evidence.
 
-`verified: true` therefore means complete passing coverage for exactly the supplied scenario set,
+`verified: true` therefore means complete passing coverage for exactly the expected and observed scenario set,
 not ecosystem-wide compatibility, automatic version detection, or proof about untested behavior.
 Missing cells remain missing and are never inferred from adjacent versions. The command exits `1`
 for failed lanes; `--require-complete` also makes partial and unattributed lanes fail CI.
@@ -543,7 +548,7 @@ dsh-rel run <scenario.yaml> [--output <report.json>] [--junit <report.xml>]
             [--run-root <empty-directory>] [--no-write]
 dsh-rel html <report.json> [--output <report.html>]
 dsh-rel matrix <report.json>... [--output <matrix.json>] [--html <matrix.html>]
-               [--require-complete]
+               [--expect-scenario <name>]... [--require-complete]
 dsh-rel replay-override <scenario.yaml> [--output <replay.override.json>]
 dsh-rel inspect-session <session.jsonl> [--output <inspection.json>]
 dsh-rel --version

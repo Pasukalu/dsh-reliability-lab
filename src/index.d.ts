@@ -162,7 +162,7 @@ export interface CompatibilityLane {
   harnessVersion: string
   harnessVersionSource: string
   harnessVersionSources: string[]
-  attributionIssues: Array<'harness-version' | 'harness-version-source' | 'producer' | 'producer-version'>
+  attributionIssues: Array<'harness-version' | 'harness-version-source' | 'producer' | 'producer-version' | 'node-version' | 'platform' | 'arch'>
   nodeVersion: string
   platform: string
   arch: string
@@ -350,7 +350,7 @@ export function compatibilityMatrixToHtml(matrix: CompatibilityMatrix, options?:
 export function writeHtmlReport(file: string, html: string): Promise<string>
 export function buildCompatibilityMatrix(
   reports: Array<Record<string, unknown>>,
-  options?: { reportFiles?: string[]; generatedAt?: string },
+  options?: { reportFiles?: string[]; generatedAt?: string; expectedScenarios?: string[] },
 ): CompatibilityMatrix
 export const COMPATIBILITY_MATRIX_VERSION: 1
 export const PACKAGE_VERSION: '0.7.0-alpha.0'

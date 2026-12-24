@@ -3,6 +3,7 @@
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
 import { loadScenario } from './scenario.js'
 import { runScenario } from './runner.js'
 import { writeAdapterConformanceJUnit, writeJsonReport, writeJUnitReport } from './report.js'
@@ -39,7 +40,7 @@ Usage:
               [--run-root <empty-directory>] [--no-write]
   dsh-rel html <report.json> [--output <report.html>]
   dsh-rel matrix <report.json>... [--output <matrix.json>] [--html <matrix.html>]
-                 [--require-complete]
+                 [--expect-scenario <name>]... [--require-complete]
   dsh-rel replay-override <scenario.yaml> [--output <replay.override.json>]
   dsh-rel inspect-session <session.jsonl> [--output <inspection.json>]
   dsh-rel --version
@@ -143,7 +144,7 @@ export async function main(argv = process.argv.slice(2)) {
     return 0
   }
 
-  if (!file || file.startsWith('--')) {
+  if (command !== 'matrix' && (!file || file.startsWith('--'))) {
     const input = command === 'verify'
       ? 'one JSON contract document'
       : command === 'conformance'
@@ -215,18 +216,28 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   if (command === 'matrix') {
-    const reportFiles = positionalFiles(argv).map((reportFile) => resolve(reportFile))
+    const { values, positionals } = parseArgs({
+      args: argv.slice(1),
+      allowPositionals: true,
+      options: {
+        output: { type: 'string' },
+        html: { type: 'string' },
+        'expect-scenario': { type: 'string', multiple: true },
+        'require-complete': { type: 'boolean' },
+      },
+    })
+    const reportFiles = positionals.map((reportFile) => resolve(reportFile))
     if (reportFiles.length === 0) throw new Error('matrix requires at least one JSON report')
     const reports = await Promise.all(reportFiles.map((reportFile) => readJson(reportFile, 'JSON report')))
-    const matrix = buildCompatibilityMatrix(reports, { reportFiles })
-    const outputFile = option(argv, '--output') ?? join(
+    const matrix = buildCompatibilityMatrix(reports, { reportFiles, expectedScenarios: values['expect-scenario'] })
+    const outputFile = values.output ?? join(
       process.cwd(),
       '.dsh-rel',
       'compatibility',
       `matrix-${Date.now()}.json`,
     )
     const output = await writeJsonReport(outputFile, matrix)
-    const htmlFile = option(argv, '--html')
+    const htmlFile = values.html
     const html = htmlFile === undefined
       ? undefined
       : await writeHtmlReport(htmlFile, compatibilityMatrixToHtml(matrix))
@@ -238,7 +249,7 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(`matrix=${output}`)
     if (html) console.log(`html=${html}`)
     const incomplete = matrix.summary.partialLanes + matrix.summary.unattributedLanes
-    return matrix.summary.failedLanes > 0 || (argv.includes('--require-complete') && incomplete > 0) ? 1 : 0
+    return matrix.summary.failedLanes > 0 || (values['require-complete'] && incomplete > 0) ? 1 : 0
   }
 
   if (command === 'inspect-session') {

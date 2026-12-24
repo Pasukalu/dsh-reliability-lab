@@ -3,6 +3,12 @@
 All notable changes to `dsh-reliability-lab` are documented here. Versions follow Semantic
 Versioning; prereleases may still change Scenario and report contracts.
 
+## Unreleased
+
+- Let matrix callers name expected scenarios (repeatable `--expect-scenario` or the
+  `expectedScenarios` API option), so a wholly absent scenario is visible to CI.
+- Do not mark passing evidence verified when its Node version, platform or architecture is unknown.
+
 ## 0.7.0-alpha.0 — 2026-08-25
 
 - Add Adapter Manifest v1 and adapter protocol v2 with exact contract-pack fingerprint binding,

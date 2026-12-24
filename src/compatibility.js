@@ -77,12 +77,20 @@ export function buildCompatibilityMatrix(reports, options = {}) {
   ) {
     throw new TypeError('options.generatedAt must be a non-empty string when provided')
   }
+  const { expectedScenarios = [] } = options
+  if (!Array.isArray(expectedScenarios) ||
+    !Array.from(expectedScenarios).every((name) => typeof name === 'string' && name.trim() !== '')) {
+    throw new TypeError('options.expectedScenarios must be an array of non-empty scenario names')
+  }
   const evidence = reports.map((report, index) => normalizeReport(
     report,
     index,
     options.reportFiles?.[index],
   ))
-  const scenarios = [...new Set(evidence.map((report) => report.scenario))].sort()
+  const scenarios = [...new Set([
+    ...evidence.map((report) => report.scenario),
+    ...expectedScenarios.map((name) => name.trim()),
+  ])].sort()
   const laneGroups = new Map()
   for (const report of evidence) {
     const fields = [report.harnessVersion, report.nodeVersion, report.platform, report.arch]
@@ -131,6 +139,9 @@ export function buildCompatibilityMatrix(reports, options = {}) {
     if (group.reports.some((report) => report.producerVersion === 'unknown')) {
       attributionIssues.push('producer-version')
     }
+    if (group.nodeVersion === 'unknown') attributionIssues.push('node-version')
+    if (group.platform === 'unknown') attributionIssues.push('platform')
+    if (group.arch === 'unknown') attributionIssues.push('arch')
     const attributed = attributionIssues.length === 0
     const status = failed ? 'failed' : missing ? 'partial' : attributed ? 'passed' : 'unattributed'
     return {
